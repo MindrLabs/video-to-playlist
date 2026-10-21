@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Video to Playlist</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" />
+  <link rel="stylesheet" href="./styles/base.css" />
+  <link rel="stylesheet" href="./styles/components.css" />
+  <link rel="stylesheet" href="./styles/layout.css" />
+</head>
+<body>
+  <header>
+    <button id="back-to-tracks" class="action-cancel action-back" type="button">Back</button>
+    <div class="scroll-fade">
+      <div id="settings">
+        <span class="setting"><span id="style-label">Style</span><button class="dropdown" id="style" type="button" aria-labelledby="style-label style"></button></span>
+        <span class="setting"><span id="ratio-label">Ratio</span><button class="dropdown" id="ratio" type="button" aria-labelledby="ratio-label ratio"></button></span>
+        <span class="setting"><span id="resolution-label">Resolution</span><button class="dropdown" id="resolution" type="button" aria-labelledby="resolution-label resolution"></button></span>
+        <span class="setting"><span id="fps-label">FPS</span><button class="dropdown" id="fps" type="button" aria-labelledby="fps-label fps"></button></span>
+        <span id="warning" class="caption-warning" hidden></span>
+      </div>
+    </div>
+    <button id="render-playlist" class="action-primary" type="button">Render</button>
+  </header>
+  <div class="scroll-fade">
+    <main>
+      <section id="tracks">
+        <div class="scroll-fade">
+          <div id="track-scroller">
+            <ol></ol>
+            <button id="add-track" class="action-add" type="button">Add track</button>
+          </div>
+        </div>
+      </section>
+      <div class="scroll-fade">
+        <div id="workspace">
+          <p id="hint" hidden>Add a track to begin</p>
+          <section id="editor"></section>
+          <section id="preview"></section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <footer>
+    <div class="scroll-fade">
+      <div id="log"></div>
+    </div>
+    <button id="render-playlist-compact" class="action-primary" type="button">Render</button>
+  </footer>
+  <script src="./templates/render-settings.js"></script>
+  <script src="./templates/track-colors.js"></script>
+  <script src="./templates/band-counts.js"></script>
+  <script src="./templates/color-roles.js"></script>
+  <script src="./templates/cover-usage.js"></script>
+  <script src="./templates/ratios.js"></script>
+  <script src="./templates/preview-protocol.js"></script>
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

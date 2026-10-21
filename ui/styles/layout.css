@@ -1,0 +1,295 @@
+.preview-screen {
+  width: 100%;
+  overflow: hidden;
+  background: var(--background-panel);
+  border-radius: var(--radius-lg);
+}
+
+body:has(#ratio[data-value="16:9"]) .preview-screen { aspect-ratio: 16 / 9; }
+body:has(#ratio[data-value="4:3"])  .preview-screen { aspect-ratio: 4 / 3; }
+body:has(#ratio[data-value="1:1"])  .preview-screen { aspect-ratio: 1 / 1; }
+body:has(#ratio[data-value="3:4"])  .preview-screen { aspect-ratio: 3 / 4; }
+body:has(#ratio[data-value="9:16"]) .preview-screen { aspect-ratio: 9 / 16; }
+
+.preview-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--background-panel);
+}
+
+@property --scroll-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --scroll-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes scroll-fade-start {
+  from { --scroll-fade-start: 0px; }
+  to { --scroll-fade-start: var(--space-5); }
+}
+
+@keyframes scroll-fade-end {
+  from { --scroll-fade-end: var(--space-5); }
+  to { --scroll-fade-end: 0px; }
+}
+
+.scroll-fade {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  timeline-scope: --scroll-fade;
+  padding: 2px;
+  mask-image: linear-gradient(
+    var(--scroll-fade-direction),
+    transparent 0,
+    #000 var(--scroll-fade-start),
+    #000 calc(100% - var(--scroll-fade-end)),
+    transparent 100%
+  );
+  animation-name: scroll-fade-start, scroll-fade-end;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: --scroll-fade;
+  animation-range: 0px var(--space-5), calc(100% - var(--space-5)) 100%;
+}
+
+#settings, #track-scroller, #log, main, #workspace {
+  scrollbar-width: none;
+}
+
+.scroll-fade:has(> #settings) {
+  flex: 1 1 auto;
+  min-width: 0;
+  --scroll-fade-direction: to right;
+}
+
+#settings {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  overflow-x: auto;
+  scroll-timeline: --scroll-fade inline;
+}
+
+.scroll-fade:has(> main) {
+  flex: 1;
+  min-height: 0;
+  --scroll-fade-direction: to right;
+}
+
+main {
+  display: grid;
+  grid-template-columns: clamp(13rem, 22vw, 20rem) minmax(16rem, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-3);
+  overflow-x: auto;
+  scroll-timeline: --scroll-fade inline;
+}
+
+#tracks {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3);
+  background: var(--background-panel);
+  border-radius: var(--radius-lg);
+}
+
+.scroll-fade:has(> #track-scroller) {
+  min-height: 0;
+  --scroll-fade-direction: to bottom;
+}
+
+#track-scroller {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  overflow-y: auto;
+  scroll-timeline: --scroll-fade block;
+}
+
+.scroll-fade:has(> #workspace) {
+  min-width: 0;
+  min-height: 0;
+  --scroll-fade-direction: to bottom;
+}
+
+#workspace {
+  position: relative;
+  display: grid;
+  gap: var(--space-3);
+  overflow: auto;
+  scroll-timeline: --scroll-fade block;
+}
+
+body:has(#ratio[data-value="16:9"]) #workspace { grid-template-columns: 1fr 1fr; }
+body:has(#ratio[data-value="4:3"])  #workspace { grid-template-columns: 1fr 0.75fr; }
+body:has(#ratio[data-value="1:1"])  #workspace { grid-template-columns: 1fr 0.5625fr; }
+body:has(#ratio[data-value="3:4"])  #workspace { grid-template-columns: 1fr 0.4219fr; }
+body:has(#ratio[data-value="9:16"]) #workspace { grid-template-columns: 1fr 0.3164fr; }
+
+#editor {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+}
+
+#tracks ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+#hint {
+  display: grid;
+  place-content: center;
+  margin: 0;
+  color: var(--text-caption);
+}
+
+#hint[hidden] {
+  display: none;
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-inline: var(--space-3);
+  background: var(--background-panel);
+}
+
+footer > * {
+  margin-block: var(--space-2);
+  transition: opacity var(--duration-base) ease;
+}
+
+footer > :is([hidden], :empty, .scroll-fade:has(> :is([hidden], :empty))) {
+  display: none !important;
+}
+
+@starting-style {
+  footer > * {
+    opacity: 0;
+  }
+}
+
+.action-primary {
+  margin-left: auto;
+}
+
+footer .action-primary {
+  display: none;
+}
+
+header .action-back {
+  display: none;
+}
+
+.scroll-fade:has(> #log) {
+  flex: 1;
+  min-width: 0;
+  --scroll-fade-direction: to bottom;
+}
+
+#log {
+  max-height: 40vh;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  overflow-y: auto;
+  scroll-timeline: --scroll-fade block;
+}
+
+#preview {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.status-trailing {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+@media (width < 900px) {
+  main {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow-x: hidden;
+  }
+
+  #tracks {
+    min-height: 0;
+  }
+
+  .scroll-fade:has(> #track-scroller) {
+    --scroll-fade-direction: to right;
+  }
+
+  #track-scroller {
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-timeline: --scroll-fade inline;
+  }
+
+  #tracks ol {
+    flex-direction: row;
+  }
+
+  body:has(#ratio[data-value]) #workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (width < 600px) {
+  body:has(.item.is-selected) #tracks {
+    display: none;
+  }
+
+  body:not(:has(.item.is-selected)) .scroll-fade:has(> #workspace) {
+    display: none;
+  }
+
+  body:has(.item.is-selected) header .action-back {
+    display: inline-flex;
+  }
+
+  header .action-primary {
+    display: none;
+  }
+
+  footer .action-primary {
+    display: inline-flex;
+  }
+}

@@ -1,0 +1,47 @@
+#screen {
+  flex-direction: column;
+  align-items: stretch;
+  color: var(--text);
+  font-size: 2rem;
+}
+
+#content {
+  flex: 1;
+  min-height: 0;
+  padding: 2em;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+#caption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75em;
+  overflow: hidden;
+}
+
+#title {
+  font-size: 4.1em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+#artist {
+  font-size: 0.95em;
+  font-weight: 500;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+#progress {
+  flex: none;
+  height: 0.1em;
+  background: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
+#elapsed {
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+}

@@ -1,0 +1,700 @@
+controller:
+  adapter:
+    type: http-server
+    port: 8080
+    base_path: /api
+  webui:
+    driver: static
+    static_dir: ./ui
+    port: 8081
+
+workflows:
+  - id: render-playlist
+    title: Video Playlist
+    description: |
+      Turn links from any site yt-dlp supports, audio files and video
+      files into one continuous video. Every track becomes an animated
+      clip carrying its own cover art at an even listening volume, and the
+      clips play back to back in the order you listed them.
+    jobs:
+      - id: resolve-sources
+        type: for-each
+        batch_size: 1
+        input: ${input.tracks as list}
+        do:
+          component: source-resolver
+          input:
+            url: ${item.url}
+            audio_path: ${item.audio_path}
+          on_error:
+            output:
+              path: null
+
+      - id: attach-sources
+        type: filter
+        input:
+          tracks: ${input.tracks as list}
+          paths: ${jobs.resolve-sources.output[*].path}
+        hook:
+          after:
+            script: |
+              def hook(input, output, **kwargs):
+                  tracks = []
+                  for track, path in zip(output["tracks"], output["paths"]):
+                      if path is None:
+                          continue
+                      tracks.append({ **track, "audio_path": path, "track_index": len(tracks) })
+                  return tracks
+        depends_on: [ resolve-sources ]
+
+      - id: render-tracks
+        type: for-each
+        batch_size: ${env.RENDER_CONCURRENCY | 2}
+        input: ${jobs.attach-sources.output}
+        do:
+          component: per-track-runner
+          input:
+            audio_path: ${item.audio_path}
+            cover_image: ${item.cover_image}
+            title: ${item.title}
+            artist: ${item.artist}
+            track_index: ${item.track_index}
+            fps: ${input.fps as select/24,30,60 | 30}
+            band_count: ${input.band_count as integer | 18}
+            colors: ${item.colors}
+            style: ${input.style as select/minimal,refined,monochrome,stacked | minimal}
+            width: ${input.width as integer | 1280}
+            height: ${input.height as integer | 720}
+          on_error:
+            output:
+              video: null
+        depends_on: [ attach-sources ]
+
+      - id: check-failed-tracks
+        type: filter
+        input: ${jobs.render-tracks.output[*].video}
+        hook:
+          after:
+            script: |
+              def hook(input, output, **kwargs):
+                  videos = [ video for video in output if video is not None ]
+                  if not videos:
+                      raise ValueError("No track could be downloaded or rendered.")
+                  return videos
+        depends_on: [ render-tracks ]
+
+      - id: check-track-count
+        type: if
+        input: ${jobs.check-failed-tracks.output[1]}
+        operator: neq
+        value: null
+        if_true: merge
+        if_false: use-single-clip
+        depends_on: [ check-failed-tracks ]
+
+      - id: merge
+        component: video-mixer
+        input:
+          videos: ${jobs.check-failed-tracks.output}
+
+      - id: use-single-clip
+        type: filter
+        input: ${jobs.check-failed-tracks.output[0]}
+
+      - id: publish
+        component: result-store
+        input:
+          source: ${jobs.merge.output | ${jobs.use-single-clip.output}}
+          path: ${context.task_id}.mp4
+        output: ${output}
+        depends_on: [ [ merge, use-single-clip ] ]
+
+    output:
+      path: ${jobs.publish.output.path}
+      url: /.output/${jobs.publish.output.path}
+
+  - id: render-track
+    private: true
+    title: Render Single Track (internal)
+    description: |
+      Render one track into an animated video clip, using its audio and
+      cover art to drive the visuals.
+    jobs:
+      - id: normalize-audio
+        component: loudness-normalizer
+        input:
+          audio: ${input.audio_path as audio;path}
+        output: ${output}
+
+      - id: encode-audio
+        component: audio-encoder
+        input:
+          audio: ${jobs.normalize-audio.output}
+        output: ${output}
+        depends_on: [ normalize-audio ]
+
+      - id: fanout-audio
+        type: fan-out
+        input: ${jobs.encode-audio.output}
+        output: [ for-spectrum, for-encode ]
+        spool: true
+        depends_on: [ encode-audio ]
+
+      - id: extract-spectrum
+        component: spectrum-extractor
+        input:
+          audio: ${jobs.fanout-audio.output.for-spectrum}
+          fps: ${input.fps as select/24,30,60 | 30}
+          band_count: ${input.band_count as integer | 18}
+        output: ${output as json}
+        depends_on: [ fanout-audio ]
+
+      - id: check-cover
+        type: if
+        input: ${input.cover_image}
+        operator: neq
+        value: null
+        if_true: process-cover
+        if_false: skip-cover
+
+      - id: process-cover
+        component: cover-ingester
+        input:
+          image: ${input.cover_image as image;path}
+        output: ${output}
+
+      - id: skip-cover
+        type: filter
+        input: null
+        output: null
+
+      - id: render-frames
+        component: renderer
+        input:
+          title: ${input.title | Untitled}
+          artist: ${input.artist | Unknown Artist}
+          track_index: ${input.track_index}
+          cover: ${jobs.process-cover.output.file_url}
+          colors: ${input.colors}
+          spectrum: ${jobs.extract-spectrum.output}
+          fps: ${input.fps as select/24,30,60 | 30}
+          style: ${input.style as select/minimal,refined,monochrome,stacked | minimal}
+          width: ${input.width as integer | 1280}
+          height: ${input.height as integer | 720}
+        output: ${output}
+        depends_on: [ extract-spectrum, [ process-cover, skip-cover ] ]
+
+      - id: encode
+        component: encoder
+        input:
+          frames: ${jobs.render-frames.output}
+          frame_rate: ${input.fps as select/24,30,60 | 30}
+          audio: ${jobs.fanout-audio.output.for-encode}
+        output: ${output as video}
+        depends_on: [ fanout-audio, render-frames ]
+
+    output:
+      video: ${jobs.encode.output}
+      track_index: ${input.track_index}
+
+  - id: resolve-source
+    private: true
+    title: Resolve a Track's Audio (internal)
+    description: |
+      Use an uploaded file as it is, or download the audio of a link, and
+      return a path the render can read.
+    jobs:
+      - id: check-source
+        type: if
+        input: ${input.audio_path}
+        operator: neq
+        value: null
+        if_true: use-upload
+        if_false: fetch-audio
+
+      - id: use-upload
+        type: filter
+        input: ${input.audio_path}
+
+      - id: fetch-audio
+        component: audio-fetcher
+        input:
+          url: ${input.url}
+        output: ${output.path}
+
+    output:
+      path: ${jobs.fetch-audio.output | ${jobs.use-upload.output}}
+
+  - id: fetch-audio
+    private: true
+    title: Download a Track's Audio (internal)
+    description: |
+      Download the audio of one link without a browser first. When the
+      site says it needs a signed-in session, open the link in a browser
+      window, wait for the user to sign in, and download again with only
+      the cookies for that link and the page the sign-in ends on.
+    jobs:
+      - id: download
+        component: media-downloader
+        action: download
+        input:
+          url: ${input.url}
+        on_error:
+          output:
+            error: ${error.message}
+
+      - id: check-download
+        type: if
+        input: ${jobs.download.output.error}
+        conditions:
+          - operator: eq
+            value: null
+            if_true: store
+          - operator: match
+            value: '(?is).*(--cookies|sign in|log in|logged.in|login|members.only|private video|age.restricted)'
+            if_true: download-with-session
+        otherwise: retry-download
+        depends_on: [ download ]
+
+      - id: store
+        component: download-store
+        input:
+          source: ${jobs.download.output}
+        output:
+          path: .output/${output.path}
+
+      - id: retry-download
+        type: pipeline
+        input:
+          url: ${input.url}
+        steps:
+          - component: media-downloader
+            action: download
+            input:
+              url: ${input.url}
+
+          - component: download-store
+            input:
+              source: ${output}
+        output:
+          path: .output/${output.path}
+
+      - id: download-with-session
+        component: session-downloader
+        input:
+          url: ${input.url}
+
+    output:
+      path: ${jobs.store.output.path | ${jobs.retry-download.output.path | ${jobs.download-with-session.output.path}}}
+
+  - id: fetch-audio-with-session
+    private: true
+    title: Download a Track's Audio After Sign-In (internal)
+    description: |
+      Open a link in a browser window, wait for the user to sign in, and
+      download its audio with only the cookies for that link and the page
+      the sign-in ends on.
+    jobs:
+      - id: open-link
+        component: browser
+        action: navigate
+        input:
+          url: ${input.url}
+
+      - id: wait-for-signin
+        component: browser
+        action: get-current-url
+        interrupt:
+          before:
+            message: >
+              This link needs a signed-in session. Sign in to the site in
+              the browser window that just opened, then click Resume to
+              download with that session.
+        depends_on: [ open-link ]
+
+      - id: collect-cookies
+        component: browser
+        action: get-cookies
+        input:
+          urls: [ "${input.url}", "${jobs.wait-for-signin.output}" ]
+        depends_on: [ wait-for-signin ]
+
+      - id: download
+        component: media-downloader
+        action: download-with-cookies
+        input:
+          url: ${input.url}
+          cookies: ${jobs.collect-cookies.output}
+        depends_on: [ collect-cookies ]
+
+      - id: store
+        component: download-store
+        input:
+          source: ${jobs.download.output}
+        depends_on: [ download ]
+
+    output:
+      path: .output/${jobs.store.output.path}
+
+  - id: resolve-link-defaults
+    title: Resolve Defaults from a Link
+    description: |
+      Resolve a track's title, artist, and cover from a link to any site
+      yt-dlp supports. Nothing is downloaded but the cover, so it responds
+      in a few seconds.
+    jobs:
+      - id: read-metadata
+        type: filter
+        input: ${input.url}
+        hook:
+          after:
+            script: |
+              import asyncio
+              import yt_dlp
+
+              def extract_info(url):
+                  options = {
+                      "quiet": True,
+                      "no_warnings": True,
+                      "noplaylist": True,
+                      "skip_download": True,
+                      "ignore_no_formats_error": True,
+                  }
+                  with yt_dlp.YoutubeDL(options) as downloader:
+                      return downloader.extract_info(url, download=False)
+
+              def pick_thumbnail(info):
+                  if info.get("thumbnail"):
+                      return info["thumbnail"]
+                  thumbnails = [ thumbnail for thumbnail in info.get("thumbnails") or [] if thumbnail.get("url") ]
+                  return thumbnails[-1]["url"] if thumbnails else None
+
+              async def hook(input, output, **kwargs):
+                  info = await asyncio.to_thread(extract_info, output)
+                  return {
+                      "title": info.get("track") or info.get("title"),
+                      "artist": info.get("artist") or info.get("creator") or info.get("uploader") or info.get("channel"),
+                      "thumbnail": pick_thumbnail(info),
+                      "width": info.get("width"),
+                      "height": info.get("height"),
+                  }
+
+      - id: trim-cover-padding
+        component: cover-trimmer
+        input:
+          image: ${jobs.read-metadata.output.thumbnail as image;url}
+          width: ${jobs.read-metadata.output.width as integer}
+          height: ${jobs.read-metadata.output.height as integer}
+        output: ${output}
+        on_error: ignore
+        depends_on: [ read-metadata ]
+
+      - id: ingest-cover
+        component: cover-ingester
+        input:
+          image: ${jobs.trim-cover-padding.output | ${jobs.read-metadata.output.thumbnail as image;url}}
+        output: ${output}
+        on_error: ignore
+        depends_on: [ trim-cover-padding ]
+
+    output:
+      title: ${jobs.read-metadata.output.title}
+      artist: ${jobs.read-metadata.output.artist}
+      cover: ${jobs.ingest-cover.output}
+
+  - id: cover-ingest
+    private: true
+    title: Ingest a Cover Image (internal)
+    description: |
+      Store a cover image and derive everything needed to preview and
+      render it.
+    jobs:
+      - id: resize
+        component: cover-resizer
+        input:
+          image: ${input.image}
+        output: ${output}
+
+      - id: store
+        component: cover-store
+        input:
+          source: ${jobs.resize.output}
+        output: ${output}
+        depends_on: [ resize ]
+
+    output:
+      path: ui/.output/${jobs.store.output.path}
+      url: /.output/${jobs.store.output.path}
+      file_url: ${jobs.store.output.url}
+
+  - id: resolve-cover-defaults
+    title: Resolve Defaults from a Cover Image
+    description: |
+      Resolve preview and color defaults from a cover image the user
+      uploads directly.
+    job:
+      component: cover-ingester
+      input:
+        image: ${input.cover_image as image;path}
+      output: ${output as json}
+
+  - id: resolve-file-defaults
+    title: Resolve Defaults from an Audio or Video File
+    description: |
+      Keep an uploaded audio or video file on the server and read the
+      track title and artist out of its tags, so rendering never uploads
+      it again.
+    jobs:
+      - id: store-audio
+        component: audio-store
+        input:
+          source: ${input.file}
+          format: ${input.format}
+
+      - id: build-audio-path
+        type: filter
+        input: ui/.output/${jobs.store-audio.output.path}
+        depends_on: [ store-audio ]
+
+      - id: read-tags
+        component: audio-inspector
+        input:
+          media: ${jobs.build-audio-path.output as audio;path}
+        output: ${output as json}
+        on_error: ignore
+        depends_on: [ build-audio-path ]
+
+    output:
+      path: ${jobs.build-audio-path.output}
+      title: ${jobs.read-tags.output.tags.title | ${jobs.read-tags.output.tags.TITLE}}
+      artist: ${jobs.read-tags.output.tags.artist | ${jobs.read-tags.output.tags.ARTIST}}
+      duration: ${jobs.read-tags.output.duration}
+
+components:
+  - id: per-track-runner
+    type: workflow
+    action:
+      workflow: render-track
+      input:
+        audio_path: ${input.audio_path}
+        cover_image: ${input.cover_image}
+        title: ${input.title}
+        artist: ${input.artist}
+        track_index: ${input.track_index}
+        fps: ${input.fps}
+        band_count: ${input.band_count}
+        colors: ${input.colors}
+        style: ${input.style}
+        width: ${input.width}
+        height: ${input.height}
+
+  - id: cover-ingester
+    type: workflow
+    action:
+      workflow: cover-ingest
+      input:
+        image: ${input.image}
+
+  - id: source-resolver
+    type: workflow
+    action:
+      workflow: resolve-source
+      input:
+        url: ${input.url}
+        audio_path: ${input.audio_path}
+
+  - id: audio-fetcher
+    type: workflow
+    action:
+      workflow: fetch-audio
+      input:
+        url: ${input.url}
+
+  - id: session-downloader
+    type: workflow
+    action:
+      workflow: fetch-audio-with-session
+      input:
+        url: ${input.url}
+
+  - id: media-downloader
+    type: media-downloader
+    driver: ytdlp
+    actions:
+      - id: download
+        url: ${input.url}
+        format:
+          media: audio
+          codec: flac
+
+      - id: download-with-cookies
+        url: ${input.url}
+        format:
+          media: audio
+          codec: flac
+        cookies: ${input.cookies}
+
+  - id: download-store
+    type: file-store
+    driver: local
+    base_path: ./.output
+    action:
+      method: put
+      path: ${context.run_id}.flac
+      source: ${input.source}
+
+  - id: browser
+    type: web-browser
+    driver: playwright
+    browser: chromium
+    channel: ${env.BROWSER_CHANNEL | chrome}
+    headless: false
+    persistent_dir: ${env.BROWSER_PROFILE | ""}
+    args: [ --disable-blink-features=AutomationControlled ]
+    actions:
+      - id: navigate
+        method: navigate
+        url: ${input.url}
+        wait_until: domcontentloaded
+
+      - id: get-current-url
+        method: evaluate
+        expression: location.href
+
+      - id: get-cookies
+        method: get-cookies
+        urls: ${input.urls}
+
+  - id: cover-trimmer
+    type: image-processor
+    driver: native
+    action:
+      method: resize
+      image: ${input.image}
+      width: ${input.width}
+      height: ${input.height}
+      scale_mode: fill
+      output: ${result as image/webp}
+
+  - id: audio-store
+    type: file-store
+    driver: local
+    base_path: ./ui/.output
+    action:
+      method: put
+      path: ${context.run_id}.${input.format | mp3}
+      source: ${input.source}
+
+  - id: audio-inspector
+    type: media-inspector
+    driver: ffmpeg
+    action:
+      media: ${input.media}
+      return_raw: false
+
+  - id: loudness-normalizer
+    type: audio-processor
+    driver: native
+    action:
+      method: normalize
+      mode: lufs
+      audio: ${input.audio}
+      level: -14.0
+      true_peak_ceiling: -1.0
+
+  - id: audio-encoder
+    type: audio-converter
+    driver: ffmpeg
+    action:
+      audio: ${input.audio}
+      format: mp3
+      encoding:
+        codec: libmp3lame
+        bitrate: 192k
+
+  - id: video-mixer
+    type: video-mixer
+    driver: ffmpeg
+    action:
+      method: concat
+      videos: ${input.videos}
+
+  - id: cover-store
+    type: file-store
+    driver: local
+    base_path: ./ui/.output
+    action:
+      method: put
+      path: ${context.run_id}.webp
+      source: ${input.source}
+
+  - id: cover-resizer
+    type: image-processor
+    driver: native
+    action:
+      method: resize
+      image: ${input.image}
+      width: 1280
+      height: 1280
+      scale_mode: fit
+      output: ${result as image/webp}
+
+  - id: result-store
+    type: file-store
+    driver: local
+    base_path: ./ui/.output
+    action:
+      method: put
+      path: ${input.path}
+      source: ${input.source}
+
+  - id: spectrum-extractor
+    type: audio-feature-extractor
+    driver: ffmpeg
+    action:
+      feature: spectrum
+      audio: ${input.audio}
+      frame_rate: ${input.fps}
+      band_count: ${input.band_count}
+      min_frequency: 40.0
+      window_size: 2048
+      window_type: hann
+      frequency_scale: log
+      normalize_mode: peak-percentile
+
+  - id: renderer
+    type: html-frame-renderer
+    driver: playwright
+    headless: true
+    action:
+      html: ./ui/templates/${input.style | minimal}.html
+      format: jpeg
+      quality: 95
+      frame_rate: ${input.fps}
+      duration: ${input.spectrum.duration}
+      width: ${input.width as integer | 1280}
+      height: ${input.height as integer | 720}
+      props:
+        title: ${input.title}
+        artist: ${input.artist}
+        track_index: ${input.track_index}
+        cover: ${input.cover}
+        colors: ${input.colors}
+        spectrum: ${input.spectrum}
+        width: ${input.width}
+        height: ${input.height}
+      streaming: true
+      output: ${result[].image}
+
+  - id: encoder
+    type: video-encoder
+    driver: ffmpeg
+    action:
+      frames: ${input.frames}
+      frame_rate: ${input.frame_rate}
+      audio: ${input.audio}
+      encoding:
+        format: mp4
+        video:
+          codec: libx264
+          quality: 17

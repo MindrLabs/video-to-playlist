@@ -1,0 +1,207 @@
+[English](README.md) · [한국어](README.ko.md) · [中文](README.zh.md)
+
+# 비디오 플레이리스트
+
+트랙(Track) 목록을 하나의 연속된 비디오로 렌더(Render)하는 model-compose 워크플로(Workflow)와 브라우저 에디터(Editor)입니다. 트랙마다 yt-dlp가 지원하는 사이트의 링크를 넣거나 오디오 파일이나 비디오 파일을 올리면 됩니다.
+
+## 빠른 시작
+
+```bash
+pip install model-compose pedalboard pyloudnorm
+playwright install chromium
+cd video-to-playlist
+model-compose up
+```
+
+에디터는 http://localhost:8081, HTTP API는 http://localhost:8080/api에서 열립니다. `ffmpeg`, Chrome, `deno`처럼 따로 설치할 것은 `필수 요구사항`을 확인합니다.
+
+## 구조
+
+| 경로 | 내용 |
+| :---: | --- |
+| `model-compose.yml` | 워크플로, 컴포넌트(Component), HTTP 서버(`8080`), 정적 웹 UI(`8081`) |
+| `ui/index.html` | 에디터 페이지 |
+| `ui/src/` | 에디터 모듈(Module), 트랙 목록·미리보기(Preview)·색 선택·렌더 실행·WebSocket 클라이언트(Client) |
+| `ui/styles/` | 에디터 스타일시트(Stylesheet) |
+| `ui/templates/` | 프레임(Frame) 템플릿, 에디터와 템플릿이 함께 읽는 화면 비율·밴드(Band) 수·색 역할·커버 사용 여부·기본 색 |
+| `ui/.output/` | 올린 파일, 커버, 완성된 비디오 |
+| `.output/` | 내려받은 오디오와 중간 오디오 |
+
+## 개요
+
+`render-playlist`가 `tracks` 리스트를 받아 트랙마다 오디오를 준비하고 클립(Clip)으로 렌더한 뒤 하나로 이어붙입니다. 트랙 하나를 다루는 일은 비공개(Private) 서브워크플로(Subworkflow)인 `resolve-source`와 `render-track`이 맡습니다.
+
+```text
+tracks
+  │
+  ▼
+resolve-sources        트랙마다 resolve-source, 한 번에 하나씩
+  │
+  ▼
+attach-sources         준비하지 못한 트랙 제외, track_index 부여
+  │
+  ▼
+render-tracks          트랙마다 render-track, 동시에 RENDER_CONCURRENCY개, 순서 유지
+  │
+  ▼
+check-failed-tracks    렌더하지 못한 클립 제외, 하나도 없으면 실패
+  │
+  ▼
+check-track-count ─┬─► merge ────────────┬─► publish
+                   └─► use-single-clip ──┘
+```
+
+- `merge` → 클립이 두 개 이상일 때 `video-mixer`로 이어붙이기
+- `use-single-clip` → 클립이 하나일 때 그대로 사용
+- `publish` → `result-store`로 `ui/.output/<task_id>.mp4`에 저장하고 `path`와 `url` 반환
+
+### 트랙 렌더
+
+```text
+check-cover ─► process-cover | skip-cover ──────────────────┐
+                                                            │
+normalize-audio ─► encode-audio ─► fanout-audio             │
+                                   ├─► extract-spectrum ────┤
+                                   │                        ▼
+                                   │                  render-frames
+                                   │                        │
+                                   │                        ▼
+                                   └───────────────────► encode
+```
+
+| 잡 | 하는 일 |
+| :---: | --- |
+| `normalize-audio` | 라우드니스(Loudness) 정규화(Normalization) |
+| `encode-audio` | MP3(`libmp3lame`, `192k`)로 인코딩(Encoding) |
+| `fanout-audio` | 같은 오디오를 스펙트럼(Spectrum)용과 먹싱(Muxing)용으로 분기 |
+| `extract-spectrum` | 프레임별 스펙트럼 추출, 밴드 `band_count`개, 주파수는 로그 스케일(Log Scale) |
+| `check-cover` | `cover_image`가 있으면 `process-cover`로 커버 저장, 없으면 `skip-cover` |
+| `render-frames` | 헤드리스(Headless) 브라우저에서 HTML 템플릿으로 모든 프레임을 JPEG로 렌더 |
+| `encode` | 프레임과 오디오를 H.264 MP4로 먹싱 |
+
+## 에디터
+
+에디터는 링크를 내려받지 않고 세 워크플로로 기본값을 채웁니다. 렌더는 이 워크플로가 돌려준 서버 경로를 가리키므로 같은 파일을 두 번 올리지 않습니다.
+
+| 워크플로 | 입력 | 하는 일 |
+| :---: | :---: | --- |
+| `resolve-link-defaults` | `url` | 링크에서 제목, 아티스트, 커버 읽기 |
+| `resolve-file-defaults` | `file`, `format` | 파일을 `ui/.output/`에 보관하고 태그(Tag)에서 제목과 아티스트 읽기 |
+| `resolve-cover-defaults` | `cover_image` | 커버를 저장하고 미리보기와 렌더에 쓸 경로 반환 |
+
+## 로그인
+
+로그인 대기가 한 번에 하나만 생기도록 링크는 하나씩 내려받습니다.
+
+- 먼저 브라우저 없이 내려받기
+- 에러 메시지에 `sign in`, `--cookies`, `members only` 같은 문구 → 로그인한 세션(Session)이 필요하다고 판단
+- 세션이 필요하면 그 링크로 Chrome 창을 열고 실행 중단
+- 그 창에서 로그인하고 `Resume` 클릭 → 그 링크와 로그인이 끝난 페이지의 쿠키(Cookie)만 들고 다시 내려받기
+- 다른 에러 → 한 번 더 시도, 그래도 실패하면 그 트랙 제외
+
+## 템플릿
+
+[`ui/templates/`](./ui/templates/)의 템플릿이 프레임이 어떻게 보이는지에 대한 유일한 진실 공급원(Single Source of Truth)입니다. 워크플로는 커버 아트, 팔레트(Palette), 스펙트럼만 넘길 뿐 픽셀 처리는 직접 하지 않습니다. 템플릿 하나는 파일명을 공유하는 세 파일이고 그 파일명이 곧 템플릿을 고르는 `style` 값입니다.
+
+| 파일 | 역할 |
+| :---: | --- |
+| `<style>.html` | 마크업(Markup) |
+| `<style>.css` | 스타일 |
+| `<style>.js` | 프레임마다 도는 그리기 스크립트(Script) |
+
+- 제공하는 `style` → `minimal`, `refined`, `monochrome`, `stacked`
+- 템플릿은 다섯 가지 화면 비율(`16:9`, `4:3`, `1:1`, `3:4`, `9:16`)의 논리 스테이지(Stage)를 기준으로 배치 → 공유 런타임(Runtime)이 렌더 해상도에 맞게 스케일링(Scaling)
+- 에디터 미리보기도 같은 코드를 실행 → 실제 스펙트럼은 렌더할 때만 뽑으므로 합성 스펙트럼으로 대체
+
+### 템플릿 추가
+
+1. 세 파일을 새 이름으로 복사
+2. 복사한 `.html`이 자기 `.css`와 `.js`를 가리키게 수정
+3. `model-compose.yml`의 `style` 옵션 두 곳에 이름 등록
+4. 스타일별 상수인 `ui/templates/band-counts.js`, `ui/templates/color-roles.js`, `ui/templates/cover-usage.js`에 이름 등록
+
+## 색
+
+팔레트(`primary`, `secondary`, `accent`, `text`)는 입력값일 뿐이고 `model-compose.yml`은 이걸 계산하지 않습니다.
+
+- `tracks[]` 항목마다 자기 `colors` → 렌더는 받은 값을 그대로 넘기고, 없으면 `ui/templates/track-colors.js`의 중립 기본값 사용
+- 커버에서 팔레트를 뽑는 일은 전부 브라우저 안 → 에디터가 커버 색을 양자화(Quantization)해 팔레트를 제안하고 사용자가 그대로 쓰거나 수정
+- 제출 시점의 값을 그대로 전송 ∴ 렌더가 자기 색을 계산하지 않아 미리보기와 어긋나지 않는 결과
+- CLI에서는 추출을 직접 돌려 그 결과를 `colors`로 전달
+
+## 라우드니스
+
+링크와 파일은 출처마다 마스터링(Mastering)된 음량이 제각각이라 서로 다른 소스(Source)로 만든 플레이리스트는 클립이 바뀔 때마다 볼륨이 튑니다. 정규화는 기성 컴포넌트인 `loudness-normalizer`가 맡고 숫자보다 모드가 더 중요합니다. 지금 설정은 `mode: lufs`, `level: -14.0`, `true_peak_ceiling: -1.0`입니다.
+
+| 모드 | 측정 | 추가 패키지 | 한계 |
+| :---: | --- | :---: | --- |
+| `lufs` | 진폭(Amplitude)이 아닌 통합 라우드니스(ITU-R BS.1770), 게인(Gain)을 트루 피크(True Peak) 상한 아래로 제한 | `pedalboard`, `pyloudnorm` | ✗ |
+| 피크 제한을 건 `rms` | 진폭 | ✗, numpy만 사용 | 두 트랙이 실제로 들리는 크기까지는 못 맞추는 한계 |
+
+## 준비사항
+
+### 필수 요구사항
+
+- model-compose 0.4.119 이상
+- `PATH`에 `ffmpeg`와 `ffprobe`
+- Playwright Chromium → `playwright install chromium`
+- 로그인이 필요한 링크용 Google Chrome
+- YouTube 링크용으로 `PATH`에 `deno` 같은 JS 런타임
+- `pedalboard`와 `pyloudnorm` → `pip install pedalboard pyloudnorm`, `lufs` 모드에만 필요하고 대안은 `라우드니스` 참고
+
+### 환경 구성
+
+| 변수 | 기본값 | 설명 |
+| :---: | :---: | --- |
+| `RENDER_CONCURRENCY` | `2` | 동시에 렌더할 트랙 수, 라우드니스 정규화가 디코딩(Decoding)된 트랙 전체를 메모리에 들고 있으므로 동시성(Concurrency)을 늘리면 CPU보다 RAM이 먼저 부족 |
+| `BROWSER_CHANNEL` | `chrome` | 로그인할 때 띄울 브라우저(`chrome`, `msedge` 등) |
+| `BROWSER_PROFILE` | ✗ | 로그인 상태를 남겨 둘 브라우저 프로필(Profile)의 절대 경로, 비우면 서비스가 꺼질 때 로그인도 함께 소멸 |
+
+## 실행 방법
+
+1. 서비스 시작
+
+   ```bash
+   model-compose up
+   ```
+
+2. 에디터 열기 → http://localhost:8081
+
+   - 트랙 추가 → 링크 붙여넣기, 또는 오디오·비디오 파일 선택
+   - 소스에 있는 만큼 제목, 아티스트, 커버, 팔레트 자동 입력
+   - 원하는 값 수정 → 상단 바에서 스타일과 출력 설정 선택 → `Render` 클릭
+
+3. 또는 HTTP로 렌더 실행
+
+   `render-track`은 비공개라서 공개된 렌더 워크플로는 `render-playlist` 하나뿐이고, 트랙 하나도 항목이 하나인 `tracks` 리스트로 보냅니다.
+
+   ```bash
+   curl -X POST http://localhost:8080/api/workflows/runs \
+     -H 'Content-Type: application/json' \
+     -d '{"workflow_id":"render-playlist","wait_for_completion":true,"output_only":true,
+          "input":{"fps":30,"width":1080,"height":1920,
+                   "tracks":[{"url":"https://www.youtube.com/watch?v=...",
+                              "title":"Track Title","artist":"Artist Name"},
+                             {"audio_path":"/path/to/track.mp3"}]}}'
+   ```
+
+   | 필드 | 위치 | 설명 |
+   | :---: | :---: | --- |
+   | `url` | `tracks[]` | yt-dlp가 지원하는 사이트의 링크, `audio_path`가 없으면 필수 |
+   | `audio_path` | `tracks[]` | 서버가 직접 여는 오디오·비디오 파일 경로 |
+   | `title`, `artist` | `tracks[]` | 선택, 기본값 `Untitled`, `Unknown Artist` |
+   | `cover_image` | `tracks[]` | 선택, URL이 아닌 파일시스템(Filesystem) 경로이고 생략하면 커버 아트 없이 렌더 |
+   | `colors` | `tracks[]` | 선택, 그 트랙의 팔레트 |
+   | `style` | `input` | 선택, 템플릿 파일명이고 기본값 `minimal` |
+   | `fps` | `input` | 선택, `24`·`30`·`60` 중 하나이고 기본값 `30` |
+   | `width`, `height` | `input` | 선택, 기본값 `1280`, `720` |
+   | `band_count` | `input` | 선택, 스펙트럼 밴드 수이고 기본값 `18` |
+
+   - 응답 → 완성된 비디오의 `path`와 그 비디오를 제공하는 `url`
+   - 로그인한 세션이 필요한 링크 → 태스크(Task)가 멈추므로 `wait_for_completion`을 끄고 실행한 뒤 로그인하고 `POST /api/tasks/<task_id>/resume`에 `{}`나 `{"answer":{"<interrupt id>":...}}`를 보내 재개
+
+## 참고사항
+
+- 각 사이트의 이용약관을 지키고 권리를 가진 오디오, 비디오, 커버만 사용
+- 올린 파일, 커버, 비디오는 에디터가 HTTP로 제공할 수 있도록 `ui/.output/`에, 내려받은 오디오와 중간 오디오는 `.output/`에 저장
+- `ui/.output/`과 `.output/`은 모두 `.gitignore` 대상

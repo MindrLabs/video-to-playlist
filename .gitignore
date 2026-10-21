@@ -1,0 +1,6 @@
+.output/
+ui/test.html
+ui/checks.js
+.env
+.claude/
+CLAUDE.md

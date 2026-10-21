@@ -1,0 +1,207 @@
+[English](README.md) · [한국어](README.ko.md) · [中文](README.zh.md)
+
+# Video Playlist
+
+A model-compose workflow and browser editor that render a list of tracks into one continuous video. Each track is a link to any site yt-dlp supports, or an audio or video file you upload.
+
+## Quick Start
+
+```bash
+pip install model-compose pedalboard pyloudnorm
+playwright install chromium
+cd video-to-playlist
+model-compose up
+```
+
+The editor opens at http://localhost:8081 and the HTTP API at http://localhost:8080/api. See `Prerequisites` for what to install separately, such as `ffmpeg`, Chrome and `deno`.
+
+## Structure
+
+| Path | Contents |
+| :---: | --- |
+| `model-compose.yml` | Workflows, components, the HTTP server (`8080`) and the static web UI (`8081`) |
+| `ui/index.html` | Editor page |
+| `ui/src/` | Editor modules for the track list, preview, color picking, running renders and the WebSocket client |
+| `ui/styles/` | Editor stylesheets |
+| `ui/templates/` | Frame templates, plus the screen ratios, band counts, color roles, cover usage and default colors that the editor and the templates both read |
+| `ui/.output/` | Uploaded files, covers and finished videos |
+| `.output/` | Downloaded and intermediate audio |
+
+## Overview
+
+`render-playlist` takes a `tracks` list, prepares each track's audio, renders each track into a clip and joins the clips into one. The per-track work belongs to two private sub-workflows, `resolve-source` and `render-track`.
+
+```text
+tracks
+  │
+  ▼
+resolve-sources        resolve-source per track, one at a time
+  │
+  ▼
+attach-sources         drop tracks that could not be resolved, assign track_index
+  │
+  ▼
+render-tracks          render-track per track, RENDER_CONCURRENCY at once, order kept
+  │
+  ▼
+check-failed-tracks    drop clips that failed to render, fail if none is left
+  │
+  ▼
+check-track-count ─┬─► merge ────────────┬─► publish
+                   └─► use-single-clip ──┘
+```
+
+- `merge` → with two or more clips, join them through `video-mixer`
+- `use-single-clip` → with one clip, use it as it is
+- `publish` → store it at `ui/.output/<task_id>.mp4` through `result-store` and return `path` and `url`
+
+### Track Render
+
+```text
+check-cover ─► process-cover | skip-cover ──────────────────┐
+                                                            │
+normalize-audio ─► encode-audio ─► fanout-audio             │
+                                   ├─► extract-spectrum ────┤
+                                   │                        ▼
+                                   │                  render-frames
+                                   │                        │
+                                   │                        ▼
+                                   └───────────────────► encode
+```
+
+| Job | What it does |
+| :---: | --- |
+| `normalize-audio` | Normalize loudness |
+| `encode-audio` | Encode to MP3 (`libmp3lame`, `192k`) |
+| `fanout-audio` | Split the same audio into one copy for the spectrum and one for muxing |
+| `extract-spectrum` | Extract a per-frame spectrum with `band_count` bands on a log frequency scale |
+| `check-cover` | When `cover_image` is set, store the cover through `process-cover`, otherwise `skip-cover` |
+| `render-frames` | Render every frame as JPEG from an HTML template in a headless browser |
+| `encode` | Mux the frames and the audio into an H.264 MP4 |
+
+## Editor
+
+The editor fills in defaults through three workflows without downloading a link. Rendering then refers to the server paths they return, so no file is uploaded twice.
+
+| Workflow | Input | What it does |
+| :---: | :---: | --- |
+| `resolve-link-defaults` | `url` | Read the title, artist and cover from a link |
+| `resolve-file-defaults` | `file`, `format` | Keep the file in `ui/.output/` and read the title and artist from its tags |
+| `resolve-cover-defaults` | `cover_image` | Store the cover and return the paths the preview and the render use |
+
+## Sign-in
+
+Links are downloaded one at a time so that only one sign-in can be pending at once.
+
+- Download without a browser first
+- An error message with words such as `sign in`, `--cookies` or `members only` → the link needs a signed-in session
+- When it does, a Chrome window opens on that link and the run pauses
+- Sign in there and press `Resume` → download again with only the cookies for that link and the page the sign-in ended on
+- Any other error → one more try, and a track that still fails is left out
+
+## Templates
+
+The templates in [`ui/templates/`](./ui/templates/) are the single source of truth for how a frame looks. The workflow hands them the cover art, the palette and the spectrum, and does no pixel processing of its own. Each template is three files sharing one basename, and that basename is the `style` value that selects it.
+
+| File | Role |
+| :---: | --- |
+| `<style>.html` | Markup |
+| `<style>.css` | Styles |
+| `<style>.js` | Draw script that runs on every frame |
+
+- Shipped `style` values → `minimal`, `refined`, `monochrome`, `stacked`
+- Templates lay out against a logical stage in five aspect ratios (`16:9`, `4:3`, `1:1`, `3:4`, `9:16`) → the shared runtime scales it to the render's resolution
+- The editor's preview runs the same code → it substitutes a synthetic spectrum since the real one is only extracted at render time
+
+### Adding a Template
+
+1. Copy the three files under a new name
+2. Point the copied `.html` at its own `.css` and `.js`
+3. Register the name in both `style` options of `model-compose.yml`
+4. Register the name in the per-style constants `ui/templates/band-counts.js`, `ui/templates/color-roles.js` and `ui/templates/cover-usage.js`
+
+## Colors
+
+The palette (`primary`, `secondary`, `accent`, `text`) is a plain input that `model-compose.yml` never computes.
+
+- Each `tracks[]` entry carries its own `colors` → the render forwards what it is given and falls back to the neutral default in `ui/templates/track-colors.js`
+- Deriving a palette from a cover happens entirely in the browser → the editor quantizes the cover's colors and proposes a palette you can accept or edit
+- The values held at submit time are sent as they are ∴ the render computes no color of its own and cannot disagree with the preview
+- From the CLI, run that extraction yourself and pass the result in as `colors`
+
+## Loudness
+
+Links and files come mastered at whatever loudness their source chose, so a playlist stitched from different sources jumps in volume at every boundary. Normalization is the stock `loudness-normalizer` component, and the mode matters more than the number. The current settings are `mode: lufs`, `level: -14.0` and `true_peak_ceiling: -1.0`.
+
+| Mode | Measures | Extra packages | Limit |
+| :---: | --- | :---: | --- |
+| `lufs` | Integrated loudness (ITU-R BS.1770) rather than amplitude, with the gain held under a true-peak ceiling | `pedalboard`, `pyloudnorm` | ✗ |
+| `rms` with a peak limit | Amplitude | ✗, numpy only | Won't match how loud two tracks actually sound |
+
+## Preparation
+
+### Prerequisites
+
+- model-compose 0.4.119 or later
+- `ffmpeg` and `ffprobe` in your `PATH`
+- Playwright Chromium → `playwright install chromium`
+- Google Chrome, for links that need you to sign in
+- A JS runtime such as `deno` in your `PATH` for YouTube links
+- `pedalboard` and `pyloudnorm` → `pip install pedalboard pyloudnorm`, needed only for `lufs` mode, see `Loudness` for the alternative
+
+### Environment Configuration
+
+| Variable | Default | Description |
+| :---: | :---: | --- |
+| `RENDER_CONCURRENCY` | `2` | How many tracks render at once, and since loudness normalization holds a whole decoded track in memory, extra concurrency runs out of RAM before CPU |
+| `BROWSER_CHANNEL` | `chrome` | Browser opened for sign-in (`chrome`, `msedge` and so on) |
+| `BROWSER_PROFILE` | ✗ | Absolute path of a browser profile that keeps you signed in, and when empty the sign-in is lost when the service stops |
+
+## How to Run
+
+1. Start the service
+
+   ```bash
+   model-compose up
+   ```
+
+2. Open the editor → http://localhost:8081
+
+   - Add a track → paste a link, or choose an audio or video file
+   - The title, artist, cover and palette fill themselves in where the source has them
+   - Adjust what you want → pick the style and output settings in the top bar → press `Render`
+
+3. Or trigger a render over HTTP
+
+   `render-track` is private, so `render-playlist` is the one public render workflow and a single track is sent as a one-entry `tracks` list.
+
+   ```bash
+   curl -X POST http://localhost:8080/api/workflows/runs \
+     -H 'Content-Type: application/json' \
+     -d '{"workflow_id":"render-playlist","wait_for_completion":true,"output_only":true,
+          "input":{"fps":30,"width":1080,"height":1920,
+                   "tracks":[{"url":"https://www.youtube.com/watch?v=...",
+                              "title":"Track Title","artist":"Artist Name"},
+                             {"audio_path":"/path/to/track.mp3"}]}}'
+   ```
+
+   | Field | Location | Description |
+   | :---: | :---: | --- |
+   | `url` | `tracks[]` | Link to a site yt-dlp supports, required when there is no `audio_path` |
+   | `audio_path` | `tracks[]` | Path of an audio or video file the server opens directly |
+   | `title`, `artist` | `tracks[]` | Optional, defaults `Untitled` and `Unknown Artist` |
+   | `cover_image` | `tracks[]` | Optional, a filesystem path rather than a URL, and the frame renders without cover art when omitted |
+   | `colors` | `tracks[]` | Optional, that track's palette |
+   | `style` | `input` | Optional, a template's basename, default `minimal` |
+   | `fps` | `input` | Optional, one of `24`, `30` and `60`, default `30` |
+   | `width`, `height` | `input` | Optional, defaults `1280` and `720` |
+   | `band_count` | `input` | Optional, the number of spectrum bands, default `18` |
+
+   - Response → the finished video's `path` and the `url` it is served at
+   - A link that needs a signed-in session → the task pauses, so run it with `wait_for_completion` off, sign in, then resume it by sending `{}` or `{"answer":{"<interrupt id>":...}}` to `POST /api/tasks/<task_id>/resume`
+
+## Notes
+
+- Respect each site's terms of use and only use audio, video and covers you have the rights to
+- Uploaded files, covers and videos land in `ui/.output/` so the editor can serve them over HTTP, and downloaded and intermediate audio in `.output/`
+- Both `ui/.output/` and `.output/` are listed in `.gitignore`
