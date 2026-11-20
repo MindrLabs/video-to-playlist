@@ -71,13 +71,13 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 | 作业 | 作用 |
 | :---: | --- |
-| `normalize-audio` | 响度归一化 |
-| `encode-audio` | 编码为 MP3（`libmp3lame`，`192k`） |
-| `fanout-audio` | 把同一段音频分成频谱用和封装用两路 |
-| `extract-spectrum` | 提取逐帧频谱，`band_count` 个频段，对数频率 |
-| `check-cover` | 有 `cover_image` 时用 `process-cover` 保存封面，否则走 `skip-cover` |
-| `render-frames` | 在无头浏览器里用 HTML 模板把每一帧渲染成 JPEG |
-| `encode` | 把画面和音频封装成 H.264 MP4 |
+| `normalize-audio` | 响度归一化。 |
+| `encode-audio` | 编码为 MP3（`libmp3lame`，`192k`）。 |
+| `fanout-audio` | 把同一段音频分成频谱用和封装用两路。 |
+| `extract-spectrum` | 提取逐帧频谱，`band_count` 个频段，对数频率。 |
+| `check-cover` | 有 `cover_image` 时用 `process-cover` 保存封面，否则走 `skip-cover`。 |
+| `render-frames` | 在无头浏览器里用 HTML 模板把每一帧渲染成 JPEG。 |
+| `encode` | 把画面和音频封装成 H.264 MP4。 |
 
 ## 编辑器
 
@@ -85,9 +85,9 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 | 工作流 | 输入 | 作用 |
 | :---: | :---: | --- |
-| `resolve-link-defaults` | `url` | 从链接读取标题、艺术家和封面 |
-| `resolve-file-defaults` | `file`、`format` | 把文件留在 `ui/.output/`，并从标签里读出标题和艺术家 |
-| `resolve-cover-defaults` | `cover_image` | 保存封面，返回预览和渲染要用的路径 |
+| `resolve-link-defaults` | `url` | 从链接读取标题、艺术家和封面。 |
+| `resolve-file-defaults` | `file`、`format` | 把文件留在 `ui/.output/`，并从标签里读出标题和艺术家。 |
+| `resolve-cover-defaults` | `cover_image` | 保存封面，返回预览和渲染要用的路径。 |
 
 ## 登录
 
@@ -135,8 +135,8 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 | 模式 | 测量 | 额外的包 | 局限 |
 | :---: | --- | :---: | --- |
-| `lufs` | 整体响度（ITU-R BS.1770）而不是振幅，并把增益压在真峰值上限之下 | `pedalboard`、`pyloudnorm` | ✗ |
-| 带峰值限制的 `rms` | 振幅 | ✗，只用 numpy | 没法对齐两首曲目实际听起来有多响 |
+| `lufs` | 整体响度（ITU-R BS.1770）而不是振幅，并把增益压在真峰值上限之下 | `pedalboard`、`pyloudnorm` | ✗。 |
+| 带峰值限制的 `rms` | 振幅 | ✗，只用 numpy | 没法对齐两首曲目实际听起来有多响。 |
 
 ## 准备工作
 
@@ -153,9 +153,9 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 | 变量 | 默认值 | 说明 |
 | :---: | :---: | --- |
-| `RENDER_CONCURRENCY` | `2` | 同时渲染的曲目数，响度归一化会把整首解码后的曲目放在内存里，所以提高并发先耗尽的是内存而不是 CPU |
-| `BROWSER_CHANNEL` | `chrome` | 登录时打开的浏览器（`chrome`、`msedge` 等） |
-| `BROWSER_PROFILE` | ✗ | 保存登录状态的浏览器配置目录的绝对路径，留空时服务停止后登录状态也会丢失 |
+| `RENDER_CONCURRENCY` | `2` | 同时渲染的曲目数，响度归一化会把整首解码后的曲目放在内存里，所以提高并发先耗尽的是内存而不是 CPU。 |
+| `BROWSER_CHANNEL` | `chrome` | 登录时打开的浏览器（`chrome`、`msedge` 等）。 |
+| `BROWSER_PROFILE` | ✗ | 保存登录状态的浏览器配置目录的绝对路径，留空时服务停止后登录状态也会丢失。 |
 
 ## 运行方式
 
@@ -187,15 +187,15 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
    | 字段 | 位置 | 说明 |
    | :---: | :---: | --- |
-   | `url` | `tracks[]` | yt-dlp 支持的网站的链接，没有 `audio_path` 时必填 |
-   | `audio_path` | `tracks[]` | 服务端直接打开的音频或视频文件路径 |
-   | `title`、`artist` | `tracks[]` | 可选，默认值 `Untitled`、`Unknown Artist` |
-   | `cover_image` | `tracks[]` | 可选，是文件系统路径而不是 URL，省略时在没有封面图的情况下渲染 |
-   | `colors` | `tracks[]` | 可选，该曲目的配色 |
-   | `style` | `input` | 可选，模板的文件名，默认值 `minimal` |
-   | `fps` | `input` | 可选，`24`、`30`、`60` 之一，默认值 `30` |
-   | `width`、`height` | `input` | 可选，默认值 `1280`、`720` |
-   | `band_count` | `input` | 可选，频谱的频段数，默认值 `18` |
+   | `url` | `tracks[]` | yt-dlp 支持的网站的链接，没有 `audio_path` 时必填。 |
+   | `audio_path` | `tracks[]` | 服务端直接打开的音频或视频文件路径。 |
+   | `title`、`artist` | `tracks[]` | 可选，默认值 `Untitled`、`Unknown Artist`。 |
+   | `cover_image` | `tracks[]` | 可选，是文件系统路径而不是 URL，省略时在没有封面图的情况下渲染。 |
+   | `colors` | `tracks[]` | 可选，该曲目的配色。 |
+   | `style` | `input` | 可选，模板的文件名，默认值 `minimal`。 |
+   | `fps` | `input` | 可选，`24`、`30`、`60` 之一，默认值 `30`。 |
+   | `width`、`height` | `input` | 可选，默认值 `1280`、`720`。 |
+   | `band_count` | `input` | 可选，频谱的频段数，默认值 `18`。 |
 
    - 响应 → 成品视频的 `path` 和提供它的 `url`
    - 遇到需要已登录会话的链接 → 任务会暂停，所以关掉 `wait_for_completion` 来运行，登录后向 `POST /api/tasks/<task_id>/resume` 发送 `{}` 或 `{"answer":{"<interrupt id>":...}}` 继续

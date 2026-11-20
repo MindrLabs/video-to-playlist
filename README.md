@@ -71,13 +71,13 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 | Job | What it does |
 | :---: | --- |
-| `normalize-audio` | Normalize loudness |
-| `encode-audio` | Encode to MP3 (`libmp3lame`, `192k`) |
-| `fanout-audio` | Split the same audio into one copy for the spectrum and one for muxing |
-| `extract-spectrum` | Extract a per-frame spectrum with `band_count` bands on a log frequency scale |
-| `check-cover` | When `cover_image` is set, store the cover through `process-cover`, otherwise `skip-cover` |
-| `render-frames` | Render every frame as JPEG from an HTML template in a headless browser |
-| `encode` | Mux the frames and the audio into an H.264 MP4 |
+| `normalize-audio` | Normalize loudness. |
+| `encode-audio` | Encode to MP3 (`libmp3lame`, `192k`). |
+| `fanout-audio` | Split the same audio into one copy for the spectrum and one for muxing. |
+| `extract-spectrum` | Extract a per-frame spectrum with `band_count` bands on a log frequency scale. |
+| `check-cover` | When `cover_image` is set, store the cover through `process-cover`, otherwise `skip-cover`. |
+| `render-frames` | Render every frame as JPEG from an HTML template in a headless browser. |
+| `encode` | Mux the frames and the audio into an H.264 MP4. |
 
 ## Editor
 
@@ -85,9 +85,9 @@ The editor fills in defaults through three workflows without downloading a link.
 
 | Workflow | Input | What it does |
 | :---: | :---: | --- |
-| `resolve-link-defaults` | `url` | Read the title, artist and cover from a link |
-| `resolve-file-defaults` | `file`, `format` | Keep the file in `ui/.output/` and read the title and artist from its tags |
-| `resolve-cover-defaults` | `cover_image` | Store the cover and return the paths the preview and the render use |
+| `resolve-link-defaults` | `url` | Read the title, artist and cover from a link. |
+| `resolve-file-defaults` | `file`, `format` | Keep the file in `ui/.output/` and read the title and artist from its tags. |
+| `resolve-cover-defaults` | `cover_image` | Store the cover and return the paths the preview and the render use. |
 
 ## Sign-in
 
@@ -135,8 +135,8 @@ Links and files come mastered at whatever loudness their source chose, so a play
 
 | Mode | Measures | Extra packages | Limit |
 | :---: | --- | :---: | --- |
-| `lufs` | Integrated loudness (ITU-R BS.1770) rather than amplitude, with the gain held under a true-peak ceiling | `pedalboard`, `pyloudnorm` | ✗ |
-| `rms` with a peak limit | Amplitude | ✗, numpy only | Won't match how loud two tracks actually sound |
+| `lufs` | Integrated loudness (ITU-R BS.1770) rather than amplitude, with the gain held under a true-peak ceiling | `pedalboard`, `pyloudnorm` | ✗. |
+| `rms` with a peak limit | Amplitude | ✗, numpy only | Won't match how loud two tracks actually sound. |
 
 ## Preparation
 
@@ -153,9 +153,9 @@ Links and files come mastered at whatever loudness their source chose, so a play
 
 | Variable | Default | Description |
 | :---: | :---: | --- |
-| `RENDER_CONCURRENCY` | `2` | How many tracks render at once, and since loudness normalization holds a whole decoded track in memory, extra concurrency runs out of RAM before CPU |
-| `BROWSER_CHANNEL` | `chrome` | Browser opened for sign-in (`chrome`, `msedge` and so on) |
-| `BROWSER_PROFILE` | ✗ | Absolute path of a browser profile that keeps you signed in, and when empty the sign-in is lost when the service stops |
+| `RENDER_CONCURRENCY` | `2` | How many tracks render at once, and since loudness normalization holds a whole decoded track in memory, extra concurrency runs out of RAM before CPU. |
+| `BROWSER_CHANNEL` | `chrome` | Browser opened for sign-in (`chrome`, `msedge` and so on). |
+| `BROWSER_PROFILE` | ✗ | Absolute path of a browser profile that keeps you signed in, and when empty the sign-in is lost when the service stops. |
 
 ## How to Run
 
@@ -187,15 +187,15 @@ Links and files come mastered at whatever loudness their source chose, so a play
 
    | Field | Location | Description |
    | :---: | :---: | --- |
-   | `url` | `tracks[]` | Link to a site yt-dlp supports, required when there is no `audio_path` |
-   | `audio_path` | `tracks[]` | Path of an audio or video file the server opens directly |
-   | `title`, `artist` | `tracks[]` | Optional, defaults `Untitled` and `Unknown Artist` |
-   | `cover_image` | `tracks[]` | Optional, a filesystem path rather than a URL, and the frame renders without cover art when omitted |
-   | `colors` | `tracks[]` | Optional, that track's palette |
-   | `style` | `input` | Optional, a template's basename, default `minimal` |
-   | `fps` | `input` | Optional, one of `24`, `30` and `60`, default `30` |
-   | `width`, `height` | `input` | Optional, defaults `1280` and `720` |
-   | `band_count` | `input` | Optional, the number of spectrum bands, default `18` |
+   | `url` | `tracks[]` | Link to a site yt-dlp supports, required when there is no `audio_path`. |
+   | `audio_path` | `tracks[]` | Path of an audio or video file the server opens directly. |
+   | `title`, `artist` | `tracks[]` | Optional, defaults `Untitled` and `Unknown Artist`. |
+   | `cover_image` | `tracks[]` | Optional, a filesystem path rather than a URL, and the frame renders without cover art when omitted. |
+   | `colors` | `tracks[]` | Optional, that track's palette. |
+   | `style` | `input` | Optional, a template's basename, default `minimal`. |
+   | `fps` | `input` | Optional, one of `24`, `30` and `60`, default `30`. |
+   | `width`, `height` | `input` | Optional, defaults `1280` and `720`. |
+   | `band_count` | `input` | Optional, the number of spectrum bands, default `18`. |
 
    - Response → the finished video's `path` and the `url` it is served at
    - A link that needs a signed-in session → the task pauses, so run it with `wait_for_completion` off, sign in, then resume it by sending `{}` or `{"answer":{"<interrupt id>":...}}` to `POST /api/tasks/<task_id>/resume`
