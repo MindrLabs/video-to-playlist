@@ -1,0 +1,184 @@
+#screen {
+  --ground: var(--primary);
+  --ink: var(--text);
+  --ink-muted: color-mix(in srgb, var(--text) 70%, var(--primary));
+  --line: color-mix(in srgb, var(--text) 20%, transparent);
+  --cover-fill: color-mix(in srgb, var(--text) 14%, var(--primary));
+  --knob: 12px;
+
+  display: block;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  word-break: keep-all;
+}
+
+#ring {
+  position: absolute;
+  left: var(--canvas-x);
+  top: var(--canvas-y);
+  display: block;
+}
+
+#cover {
+  position: absolute;
+  left: var(--cover-x);
+  top: var(--cover-y);
+  width: var(--cover-size);
+  height: var(--cover-size);
+  border-radius: var(--radius-round);
+  overflow: hidden;
+  background: var(--cover-fill);
+}
+
+#cover-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#cover.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  background: transparent;
+}
+
+#cover.empty #cover-image {
+  display: none;
+}
+
+#cover.empty::after {
+  content: '';
+  width: var(--knob);
+  height: var(--knob);
+  border-radius: var(--radius-round);
+  background: var(--ink);
+}
+
+#meta {
+  position: absolute;
+  top: var(--space-margin);
+  left: var(--space-margin);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+#screen[data-orientation='portrait'] #meta {
+  right: var(--space-margin);
+  justify-content: space-between;
+}
+
+#position {
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+#now-playing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  backdrop-filter: blur(var(--blur-glass));
+  color: var(--ink);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: currentColor;
+}
+
+#text {
+  position: absolute;
+  left: var(--text-x);
+  top: var(--text-y);
+  width: var(--text-width);
+  height: var(--text-height);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  overflow: hidden;
+}
+
+#screen[data-orientation='portrait'] #text {
+  justify-content: flex-start;
+}
+
+#artist {
+  margin: 0;
+  flex: none;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#title {
+  margin: 0;
+  flex: none;
+  font-size: var(--title-size);
+  line-height: var(--title-line-height);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+#progress {
+  position: absolute;
+  left: var(--progress-x);
+  top: var(--progress-y);
+  width: var(--progress-width);
+  height: var(--progress-height);
+  padding: calc(var(--knob) / 2) calc(var(--knob) / 2) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#track {
+  position: relative;
+  flex: none;
+  height: 1px;
+  background: var(--line);
+}
+
+#elapsed {
+  position: relative;
+  width: 0;
+  height: 1px;
+  background: var(--ink);
+}
+
+#elapsed::after {
+  content: '';
+  position: absolute;
+  right: calc(var(--knob) / -2);
+  top: calc(var(--knob) / -2 + 0.5px);
+  width: var(--knob);
+  height: var(--knob);
+  border-radius: var(--radius-round);
+  background: var(--ink);
+}
+
+#times {
+  display: flex;
+  justify-content: space-between;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}

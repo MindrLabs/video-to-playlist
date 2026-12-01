@@ -1,0 +1,121 @@
+:root,
+[data-theme='blue'] {
+  --ground: #1500e1;
+  --ground-deep: #1100b8;
+  --night: #0c0a0c;
+  --on-night: #ffffff;
+  --ink: #ffffff;
+  --ink-muted: #b9b3f6;
+  --line: rgba(255, 255, 255, 0.2);
+  --line-strong: #ffffff;
+  --glass: rgba(28, 28, 28, 0.1);
+  --inverse: #ffffff;
+  --on-inverse: #1500e1;
+  --press: #1100b8;
+  --on-press: #ffffff;
+  --fog: #1500e1;
+  --danger: #ffc4c4;
+  --focus: #ffffff;
+}
+
+[data-theme='light'] {
+  --ground: #ffffff;
+  --ground-deep: #f1f0fd;
+  --night: #0c0a0c;
+  --on-night: #ffffff;
+  --ink: #1500e1;
+  --ink-muted: #4b45a8;
+  --line: rgba(21, 0, 225, 0.2);
+  --line-strong: #1500e1;
+  --glass: rgba(21, 0, 225, 0.06);
+  --inverse: #1500e1;
+  --on-inverse: #ffffff;
+  --press: #1100b8;
+  --on-press: #ffffff;
+  --fog: #ffffff;
+  --danger: #c8102e;
+  --focus: #1500e1;
+}
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 24px;
+  --space-margin: 40px;
+  --space-5: 50px;
+  --space-min: 60px;
+  --space-medium: 80px;
+  --space-high: 160px;
+  --radius-panel: 16px;
+  --radius-section: 12px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
+  --blur-glass: 10px;
+  --blur-overlay: 50px;
+  --font-sans: 'Instrument Sans', 'NanumSquare Neo', system-ui, sans-serif;
+  --text-display-xl: 500 150px/0.88 var(--font-sans);
+  --text-display-l: 500 62px/0.95 var(--font-sans);
+  --text-heading: 500 43px/1.05 var(--font-sans);
+  --text-title: 500 25px/1.2 var(--font-sans);
+  --text-body-l: 400 20px/1.4 var(--font-sans);
+  --text-body: 400 16px/1.4 var(--font-sans);
+  --text-label: 400 14px/1 var(--font-sans);
+  --text-micro: 400 12px/1.2 var(--font-sans);
+}
+
+.display-xl {
+  font: var(--text-display-xl);
+  letter-spacing: -0.04em;
+}
+
+.display-l {
+  font: var(--text-display-l);
+  letter-spacing: -0.03em;
+}
+
+.heading {
+  font: var(--text-heading);
+  letter-spacing: -0.02em;
+}
+
+.title {
+  font: var(--text-title);
+  letter-spacing: 0;
+}
+
+.body-l {
+  font: var(--text-body-l);
+  letter-spacing: 0;
+}
+
+.body {
+  font: var(--text-body);
+  letter-spacing: 0;
+}
+
+.label {
+  font: var(--text-label);
+  letter-spacing: 0.02em;
+}
+
+.micro {
+  font: var(--text-micro);
+  letter-spacing: 0.04em;
+}
+
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('fonts/InstrumentSans.ttf') format('truetype');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'NanumSquare Neo';
+  src: url('fonts/NanumSquareNeo-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}

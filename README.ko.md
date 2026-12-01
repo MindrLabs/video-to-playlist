@@ -13,17 +13,19 @@ cd video-to-playlist
 model-compose up
 ```
 
-에디터는 http://localhost:8081, HTTP API는 http://localhost:8080/api에서 열립니다. `ffmpeg`, Chrome, `deno`처럼 따로 설치할 것은 `필수 요구사항`을 확인합니다.
+`model-compose up`은 Node.js 22.18 이상인지 확인하고 마지막 설치 뒤로 `ui/package-lock.json`이 바뀌었으면 `ui/`에 에디터 패키지를 설치하고 시작하기 전에 `ui/dist/`를 빌드합니다. 빌드가 실패하면 오류를 출력하고 마지막으로 성공한 `ui/dist/`를 그대로 둡니다. 에디터는 http://localhost:8080, HTTP API는 http://localhost:8080/api에서 열리고 핫 리로드되는 에디터는 http://localhost:5173에서 돌아갑니다. Node.js, `ffmpeg`, Chrome, `deno`처럼 따로 설치할 것은 `필수 요구사항`을 확인합니다.
 
 ## 구조
 
 | 경로 | 내용 |
 | :---: | --- |
-| `model-compose.yml` | 워크플로, 컴포넌트, HTTP 서버(`8080`), 정적 웹 UI(`8081`) |
+| `model-compose.yml` | 워크플로, 컴포넌트, 빌드한 에디터도 제공하는 HTTP 서버(`8080`), Vite 개발 서버(`5173`) |
 | `ui/index.html` | 에디터 페이지 |
-| `ui/src/` | 에디터 모듈, 트랙 목록·미리보기·색 선택·렌더 실행·WebSocket 클라이언트 |
-| `ui/styles/` | 에디터 스타일시트 |
-| `ui/templates/` | 프레임 템플릿, 에디터와 템플릿이 함께 읽는 화면 비율·스펙트럼 밴드 수·색 역할·커버 사용 여부·기본 색 |
+| `ui/src/` | React·TypeScript 에디터 앱, 트랙 목록·미리보기·색 선택·렌더 실행·WebSocket 클라이언트 |
+| `ui/src/shared/` | 에디터와 템플릿이 함께 읽는 화면 비율·스펙트럼 밴드 수·색 역할·커버 사용 여부·기본 색 |
+| `ui/src/templates/` | 프레임 템플릿과 템플릿이 공유하는 런타임 |
+| `ui/design/` | 에디터(`tide`)와 `orbit` 템플릿의 디자인 토큰과 폰트 |
+| `ui/dist/` | 빌드한 에디터와 렌더가 여는 단일 파일 템플릿 |
 | `ui/.output/` | 올린 파일, 커버, 완성된 비디오 |
 | `.output/` | 내려받은 오디오와 중간 오디오 |
 
@@ -101,30 +103,32 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 ## 템플릿
 
-[`ui/templates/`](./ui/templates/)의 템플릿이 프레임이 어떻게 보이는지에 대한 유일한 진실 공급원입니다. 워크플로는 커버 아트, 팔레트, 스펙트럼만 넘길 뿐 픽셀 처리는 직접 하지 않습니다. 템플릿 하나는 파일명을 공유하는 세 파일이고 그 파일명이 곧 템플릿을 고르는 `style` 값입니다.
+[`ui/src/templates/`](./ui/src/templates/)의 템플릿이 프레임이 어떻게 보이는지에 대한 유일한 진실 공급원입니다. 워크플로는 커버 아트, 팔레트, 스펙트럼만 넘길 뿐 픽셀 처리는 직접 하지 않습니다. 템플릿 하나는 그 템플릿을 고르는 `style` 값을 이름으로 쓰는 폴더이고 `npm run build`가 이를 `ui/dist/templates/<style>.html` 한 파일로 묶으며 렌더는 이 파일을 엽니다.
 
 | 파일 | 역할 |
 | :---: | --- |
-| `<style>.html` | 마크업 |
-| `<style>.css` | 스타일 |
-| `<style>.js` | 프레임마다 도는 그리기 스크립트 |
+| `<style>/index.html` | 마크업 |
+| `<style>/<style>.css` | 스타일 |
+| `<style>/<style>.ts` | 프레임마다 도는 그리기 스크립트 |
 
-- 제공하는 `style` → `minimal`, `refined`, `monochrome`, `stacked`
+- 제공하는 `style` → `minimal`, `refined`, `monochrome`, `stacked`, `orbit`
 - 템플릿은 다섯 가지 화면 비율(`16:9`, `4:3`, `1:1`, `3:4`, `9:16`)의 논리 스테이지를 기준으로 배치 → 공유 런타임이 렌더 해상도에 맞게 스케일링
 - 에디터 미리보기도 같은 코드를 실행 → 실제 스펙트럼은 렌더할 때만 뽑으므로 합성 스펙트럼으로 대체
+- 렌더는 빌드한 페이지를 읽음 → 템플릿을 고친 뒤 `ui/`에서 `npm run build`를 실행하거나 서비스를 다시 시작
 
 ### 템플릿 추가
 
-1. 세 파일을 새 이름으로 복사
-2. 복사한 `.html`이 자기 `.css`와 `.js`를 가리키게 수정
-3. `model-compose.yml`의 `style` 옵션 두 곳에 이름 등록
-4. 스타일별 상수인 `ui/templates/band-counts.js`, `ui/templates/color-roles.js`, `ui/templates/cover-usage.js`에 이름 등록
+1. 템플릿 폴더 하나를 새 이름으로 복사하고 안의 `.css`와 `.ts` 이름 변경
+2. 복사한 `index.html`이 자기 `.css`와 `.ts`를 가리키게 수정
+3. 복사한 `.ts`의 `STYLE_BAND_COUNTS.<old>`와 `STYLE_COLOR_ROLES.<old>` 참조를 새 이름으로 변경
+4. `model-compose.yml`의 `style` 옵션 두 곳에 이름 등록
+5. `ui/src/shared/constants.ts`의 스타일별 상수 `STYLE_BAND_COUNTS`, `STYLE_COLOR_ROLES`, `STYLE_USES_COVER`에 이름 등록 → 빌드와 개발 서버는 `STYLE_BAND_COUNTS`에서 스타일 목록을 읽음
 
 ## 색
 
 팔레트(`primary`, `secondary`, `accent`, `text`)는 입력값일 뿐이고 `model-compose.yml`은 이걸 계산하지 않습니다.
 
-- `tracks[]` 항목마다 자기 `colors` → 렌더는 받은 값을 그대로 넘기고, 없으면 `ui/templates/track-colors.js`의 중립 기본값 사용
+- `tracks[]` 항목마다 자기 `colors` → 렌더는 받은 값을 그대로 넘기고 없으면 `ui/src/shared/constants.ts`의 중립 기본값 `DEFAULT_TRACK_COLORS` 사용
 - 커버에서 팔레트를 뽑는 일은 전부 브라우저 안 → 에디터가 커버 색을 양자화해 팔레트를 제안하고 사용자가 그대로 쓰거나 수정
 - 제출 시점의 값을 그대로 전송 ∴ 렌더가 자기 색을 계산하지 않아 미리보기와 어긋나지 않는 결과
 - CLI에서는 추출을 직접 돌려 그 결과를 `colors`로 전달
@@ -142,7 +146,8 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 ### 필수 요구사항
 
-- model-compose 0.4.119 이상
+- model-compose 0.4.127 이상
+- 에디터 빌드와 제공용으로 `PATH`에 Node.js 22.18 이상과 `npm`
 - `PATH`에 `ffmpeg`와 `ffprobe`
 - Playwright Chromium → `playwright install chromium`
 - 로그인이 필요한 링크용 Google Chrome
@@ -165,15 +170,17 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
    model-compose up
    ```
 
-2. 에디터 열기 → http://localhost:8081
+2. 에디터 열기 → http://localhost:8080
 
    - 트랙 추가 → 링크 붙여넣기, 또는 오디오·비디오 파일 선택
    - 소스에 있는 만큼 제목, 아티스트, 커버, 팔레트 자동 입력
-   - 원하는 값 수정 → 상단 바에서 스타일과 출력 설정 선택 → `Render` 클릭
+   - 원하는 값 수정 → 상단 바에서 스타일과 출력 설정 선택 → `영상 만들기` 클릭
+   - 에디터나 템플릿 작업 중 → 대신 http://localhost:5173 열기, Vite가 `ui/`를 핫 리로드로 제공하고 `/api`와 `/.output`은 `8080` 포트로 전달
+   - 서비스 없이 빌드 → `ui/`에서 `npm ci`와 `npm run build` 실행
 
 3. 또는 HTTP로 렌더 실행
 
-   `render-track`은 비공개라서 공개된 렌더 워크플로는 `render-playlist` 하나뿐이고, 트랙 하나도 항목이 하나인 `tracks` 리스트로 보냅니다.
+   `render-track`은 비공개라서 공개된 렌더 워크플로는 `render-playlist` 하나뿐이고 트랙 하나도 항목이 하나인 `tracks` 리스트로 보냅니다.
 
    ```bash
    curl -X POST http://localhost:8080/api/workflows/runs \
@@ -192,7 +199,7 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
    | `title`, `artist` | `tracks[]` | 선택, 기본값 `Untitled`, `Unknown Artist` |
    | `cover_image` | `tracks[]` | 선택, URL이 아닌 파일시스템 경로이고 생략하면 커버 아트 없이 렌더 |
    | `colors` | `tracks[]` | 선택, 그 트랙의 팔레트 |
-   | `style` | `input` | 선택, 템플릿 파일명이고 기본값 `minimal` |
+   | `style` | `input` | 선택, `minimal`·`refined`·`monochrome`·`stacked`·`orbit` 중 하나이고 기본값 `minimal` |
    | `fps` | `input` | 선택, `24`·`30`·`60` 중 하나이고 기본값 `30` |
    | `width`, `height` | `input` | 선택, 기본값 `1280`, `720` |
    | `band_count` | `input` | 선택, 스펙트럼 밴드 수이고 기본값 `18` |
@@ -204,4 +211,4 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 - 각 사이트의 이용약관을 지키고 권리를 가진 오디오, 비디오, 커버만 사용
 - 올린 파일, 커버, 비디오는 에디터가 HTTP로 제공할 수 있도록 `ui/.output/`에, 내려받은 오디오와 중간 오디오는 `.output/`에 저장
-- `ui/.output/`과 `.output/`은 모두 `.gitignore` 대상
+- `ui/.output/`과 `.output/`의 내용은 모두 `.gitignore` 대상이고 `ui/.output/.gitkeep`이 새로 클론해도 제공할 폴더를 유지

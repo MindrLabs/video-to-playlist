@@ -3,10 +3,12 @@ controller:
     type: http-server
     port: 8080
     base_path: /api
-  webui:
-    driver: static
-    static_dir: ./ui
-    port: 8081
+    static:
+      - path: /.output
+        base_dir: ./ui/.output
+      - path: /
+        base_dir: ./ui/dist
+        index: index.html
 
 workflows:
   - id: render-playlist
@@ -62,7 +64,7 @@ workflows:
             fps: ${input.fps as select/24,30,60 | 30}
             band_count: ${input.band_count as integer | 18}
             colors: ${item.colors}
-            style: ${input.style as select/minimal,refined,monochrome,stacked | minimal}
+            style: ${input.style as select/minimal,refined,monochrome,stacked,orbit | minimal}
             width: ${input.width as integer | 1280}
             height: ${input.height as integer | 720}
           on_error:
@@ -178,7 +180,7 @@ workflows:
           colors: ${input.colors}
           spectrum: ${jobs.extract-spectrum.output}
           fps: ${input.fps as select/24,30,60 | 30}
-          style: ${input.style as select/minimal,refined,monochrome,stacked | minimal}
+          style: ${input.style as select/minimal,refined,monochrome,stacked,orbit | minimal}
           width: ${input.width as integer | 1280}
           height: ${input.height as integer | 720}
         output: ${output}
@@ -471,6 +473,17 @@ workflows:
       duration: ${jobs.read-tags.output.duration}
 
 components:
+  - id: webapp
+    type: http-server
+    port: 5173
+    manage:
+      working_dir: ui
+      install:
+        - [ node, scripts/install.mjs ]
+      build:
+        - [ node, scripts/build.ts ]
+      start: [ node, node_modules/vite/bin/vite.js, --port, "5173", --strictPort ]
+
   - id: per-track-runner
     type: workflow
     action:
@@ -667,7 +680,7 @@ components:
     driver: playwright
     headless: true
     action:
-      html: ./ui/templates/${input.style | minimal}.html
+      html: ./ui/dist/templates/${input.style | minimal}.html
       format: jpeg
       quality: 95
       frame_rate: ${input.fps}

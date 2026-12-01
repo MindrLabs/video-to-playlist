@@ -13,17 +13,19 @@ cd video-to-playlist
 model-compose up
 ```
 
-The editor opens at http://localhost:8081 and the HTTP API at http://localhost:8080/api. See `Prerequisites` for what to install separately, such as `ffmpeg`, Chrome and `deno`.
+`model-compose up` checks for Node.js 22.18 or later, installs the editor's packages in `ui/` when `ui/package-lock.json` changed since the last install, and builds `ui/dist/` before it starts. A failed build prints an error and leaves the last good `ui/dist/` in place. The editor opens at http://localhost:8080 and the HTTP API at http://localhost:8080/api, and a hot-reloading copy of the editor runs at http://localhost:5173. See `Prerequisites` for what to install separately, such as Node.js, `ffmpeg`, Chrome and `deno`.
 
 ## Structure
 
 | Path | Contents |
 | :---: | --- |
-| `model-compose.yml` | Workflows, components, the HTTP server (`8080`) and the static web UI (`8081`) |
+| `model-compose.yml` | Workflows, components, the HTTP server (`8080`) that also serves the built editor, and the Vite dev server (`5173`) |
 | `ui/index.html` | Editor page |
-| `ui/src/` | Editor modules for the track list, preview, color picking, running renders and the WebSocket client |
-| `ui/styles/` | Editor stylesheets |
-| `ui/templates/` | Frame templates, plus the screen ratios, band counts, color roles, cover usage and default colors that the editor and the templates both read |
+| `ui/src/` | Editor app in React and TypeScript for the track list, preview, color picking, running renders and the WebSocket client |
+| `ui/src/shared/` | Screen ratios, band counts, color roles, cover usage and default colors that the editor and the templates both read |
+| `ui/src/templates/` | Frame templates and the runtime they share |
+| `ui/design/` | Design tokens and fonts of the editor (`tide`) and the `orbit` template |
+| `ui/dist/` | Built editor and the single-file templates the render opens |
 | `ui/.output/` | Uploaded files, covers and finished videos |
 | `.output/` | Downloaded and intermediate audio |
 
@@ -101,30 +103,32 @@ Links are downloaded one at a time so that only one sign-in can be pending at on
 
 ## Templates
 
-The templates in [`ui/templates/`](./ui/templates/) are the single source of truth for how a frame looks. The workflow hands them the cover art, the palette and the spectrum, and does no pixel processing of its own. Each template is three files sharing one basename, and that basename is the `style` value that selects it.
+The templates in [`ui/src/templates/`](./ui/src/templates/) are the single source of truth for how a frame looks. The workflow hands them the cover art, the palette and the spectrum, and does no pixel processing of its own. Each template is a folder named after the `style` value that selects it, and `npm run build` inlines it into one self-contained page at `ui/dist/templates/<style>.html`, which is what the render opens.
 
 | File | Role |
 | :---: | --- |
-| `<style>.html` | Markup |
-| `<style>.css` | Styles |
-| `<style>.js` | Draw script that runs on every frame |
+| `<style>/index.html` | Markup |
+| `<style>/<style>.css` | Styles |
+| `<style>/<style>.ts` | Draw script that runs on every frame |
 
-- Shipped `style` values → `minimal`, `refined`, `monochrome`, `stacked`
+- Shipped `style` values → `minimal`, `refined`, `monochrome`, `stacked`, `orbit`
 - Templates lay out against a logical stage in five aspect ratios (`16:9`, `4:3`, `1:1`, `3:4`, `9:16`) → the shared runtime scales it to the render's resolution
 - The editor's preview runs the same code → it substitutes a synthetic spectrum since the real one is only extracted at render time
+- Renders read the built pages → run `npm run build` in `ui/` or restart the service after editing a template
 
 ### Adding a Template
 
-1. Copy the three files under a new name
-2. Point the copied `.html` at its own `.css` and `.js`
-3. Register the name in both `style` options of `model-compose.yml`
-4. Register the name in the per-style constants `ui/templates/band-counts.js`, `ui/templates/color-roles.js` and `ui/templates/cover-usage.js`
+1. Copy a template folder under a new name and rename its `.css` and `.ts`
+2. Point the copied `index.html` at its own `.css` and `.ts`
+3. Rename the `STYLE_BAND_COUNTS.<old>` and `STYLE_COLOR_ROLES.<old>` references in the copied `.ts` to the new name
+4. Register the name in both `style` options of `model-compose.yml`
+5. Register the name in the per-style constants `STYLE_BAND_COUNTS`, `STYLE_COLOR_ROLES` and `STYLE_USES_COVER` in `ui/src/shared/constants.ts` → the build and the dev server read the style list from `STYLE_BAND_COUNTS`
 
 ## Colors
 
 The palette (`primary`, `secondary`, `accent`, `text`) is a plain input that `model-compose.yml` never computes.
 
-- Each `tracks[]` entry carries its own `colors` → the render forwards what it is given and falls back to the neutral default in `ui/templates/track-colors.js`
+- Each `tracks[]` entry carries its own `colors` → the render forwards what it is given and falls back to the neutral default `DEFAULT_TRACK_COLORS` in `ui/src/shared/constants.ts`
 - Deriving a palette from a cover happens entirely in the browser → the editor quantizes the cover's colors and proposes a palette you can accept or edit
 - The values held at submit time are sent as they are ∴ the render computes no color of its own and cannot disagree with the preview
 - From the CLI, run that extraction yourself and pass the result in as `colors`
@@ -142,7 +146,8 @@ Links and files come mastered at whatever loudness their source chose, so a play
 
 ### Prerequisites
 
-- model-compose 0.4.119 or later
+- model-compose 0.4.127 or later
+- Node.js 22.18 or later with `npm` in your `PATH`, for building and serving the editor
 - `ffmpeg` and `ffprobe` in your `PATH`
 - Playwright Chromium → `playwright install chromium`
 - Google Chrome, for links that need you to sign in
@@ -165,11 +170,13 @@ Links and files come mastered at whatever loudness their source chose, so a play
    model-compose up
    ```
 
-2. Open the editor → http://localhost:8081
+2. Open the editor → http://localhost:8080
 
    - Add a track → paste a link, or choose an audio or video file
    - The title, artist, cover and palette fill themselves in where the source has them
-   - Adjust what you want → pick the style and output settings in the top bar → press `Render`
+   - Adjust what you want → pick the style and output settings in the top bar → press `영상 만들기` (Make video)
+   - Working on the editor or a template → open http://localhost:5173 instead, where Vite serves `ui/` with hot reload and forwards `/api` and `/.output` to port `8080`
+   - Building without the service → run `npm ci` and `npm run build` in `ui/`
 
 3. Or trigger a render over HTTP
 
@@ -192,7 +199,7 @@ Links and files come mastered at whatever loudness their source chose, so a play
    | `title`, `artist` | `tracks[]` | Optional, defaults `Untitled` and `Unknown Artist`. |
    | `cover_image` | `tracks[]` | Optional, a filesystem path rather than a URL, and the frame renders without cover art when omitted. |
    | `colors` | `tracks[]` | Optional, that track's palette. |
-   | `style` | `input` | Optional, a template's basename, default `minimal`. |
+   | `style` | `input` | Optional, one of `minimal`, `refined`, `monochrome`, `stacked` and `orbit`, default `minimal`. |
    | `fps` | `input` | Optional, one of `24`, `30` and `60`, default `30`. |
    | `width`, `height` | `input` | Optional, defaults `1280` and `720`. |
    | `band_count` | `input` | Optional, the number of spectrum bands, default `18`. |
@@ -204,4 +211,4 @@ Links and files come mastered at whatever loudness their source chose, so a play
 
 - Respect each site's terms of use and only use audio, video and covers you have the rights to
 - Uploaded files, covers and videos land in `ui/.output/` so the editor can serve them over HTTP, and downloaded and intermediate audio in `.output/`
-- Both `ui/.output/` and `.output/` are listed in `.gitignore`
+- The contents of `ui/.output/` and `.output/` are listed in `.gitignore`, and `ui/.output/.gitkeep` keeps the served folder in a fresh clone

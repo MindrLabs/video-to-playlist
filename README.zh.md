@@ -13,17 +13,19 @@ cd video-to-playlist
 model-compose up
 ```
 
-编辑器在 http://localhost:8081 打开，HTTP API 在 http://localhost:8080/api 打开。`ffmpeg`、Chrome、`deno` 等需要另外安装的内容见 `前置条件`。
+`model-compose up` 会检查 Node.js 是否为 22.18 或更高版本，在 `ui/package-lock.json` 自上次安装后有变化时在 `ui/` 里安装编辑器的依赖包，并在启动前构建 `ui/dist/`。构建失败时会打印错误，并保留上一次成功的 `ui/dist/`。编辑器在 http://localhost:8080 打开，HTTP API 在 http://localhost:8080/api 打开，支持热重载的编辑器运行在 http://localhost:5173。Node.js、`ffmpeg`、Chrome、`deno` 等需要另外安装的内容见 `前置条件`。
 
 ## 结构
 
 | 路径 | 内容 |
 | :---: | --- |
-| `model-compose.yml` | 工作流、组件、HTTP 服务器（`8080`）和静态 Web UI（`8081`） |
+| `model-compose.yml` | 工作流、组件、同时提供构建后编辑器的 HTTP 服务器（`8080`）和 Vite 开发服务器（`5173`） |
 | `ui/index.html` | 编辑器页面 |
-| `ui/src/` | 编辑器模块，负责曲目列表、预览、选色、执行渲染和 WebSocket 客户端 |
-| `ui/styles/` | 编辑器样式表 |
-| `ui/templates/` | 画面模板，以及编辑器和模板共同读取的画面比例、频段数、颜色角色、封面使用与否和默认颜色 |
+| `ui/src/` | 用 React 和 TypeScript 写的编辑器应用，负责曲目列表、预览、选色、执行渲染和 WebSocket 客户端 |
+| `ui/src/shared/` | 编辑器和模板共同读取的画面比例、频段数、颜色角色、封面使用与否和默认颜色 |
+| `ui/src/templates/` | 画面模板和它们共用的运行时 |
+| `ui/design/` | 编辑器（`tide`）和 `orbit` 模板的设计令牌与字体 |
+| `ui/dist/` | 构建后的编辑器和渲染打开的单文件模板 |
 | `ui/.output/` | 上传的文件、封面和成品视频 |
 | `.output/` | 下载的音频和中间音频 |
 
@@ -101,30 +103,32 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 ## 模板
 
-[`ui/templates/`](./ui/templates/) 里的模板是画面长什么样的唯一事实来源。工作流只把封面图、配色和频谱交给它们，自己完全不做像素处理。每个模板是共享同一个文件名的三个文件，这个文件名就是选中它的 `style` 值。
+[`ui/src/templates/`](./ui/src/templates/) 里的模板是画面长什么样的唯一事实来源。工作流只把封面图、配色和频谱交给它们，自己完全不做像素处理。每个模板是一个以选中它的 `style` 值命名的文件夹，`npm run build` 会把它打包成 `ui/dist/templates/<style>.html` 这一个自包含页面，渲染打开的就是这个页面。
 
 | 文件 | 作用 |
 | :---: | --- |
-| `<style>.html` | 标记 |
-| `<style>.css` | 样式 |
-| `<style>.js` | 每帧运行一次的绘制脚本 |
+| `<style>/index.html` | 标记 |
+| `<style>/<style>.css` | 样式 |
+| `<style>/<style>.ts` | 每帧运行一次的绘制脚本 |
 
-- 自带的 `style` → `minimal`、`refined`、`monochrome`、`stacked`
+- 自带的 `style` → `minimal`、`refined`、`monochrome`、`stacked`、`orbit`
 - 模板按五种画面比例（`16:9`、`4:3`、`1:1`、`3:4`、`9:16`）的逻辑舞台排版 → 共享运行时再把它缩放到渲染的分辨率
 - 编辑器的预览跑的是同一份代码 → 真正的频谱要到渲染时才提取，所以用合成频谱顶替
+- 渲染读取的是构建后的页面 → 改完模板后在 `ui/` 里运行 `npm run build` 或重启服务
 
 ### 添加模板
 
-1. 把三个文件复制成新名字
-2. 让复制出来的 `.html` 指向自己的 `.css` 和 `.js`
-3. 把这个名字登记到 `model-compose.yml` 里的两处 `style` 选项
-4. 把这个名字登记到按样式区分的常量 `ui/templates/band-counts.js`、`ui/templates/color-roles.js`、`ui/templates/cover-usage.js`
+1. 把一个模板文件夹复制成新名字，并给里面的 `.css` 和 `.ts` 改名
+2. 让复制出来的 `index.html` 指向自己的 `.css` 和 `.ts`
+3. 把复制出来的 `.ts` 里的 `STYLE_BAND_COUNTS.<old>` 和 `STYLE_COLOR_ROLES.<old>` 引用改成新名字
+4. 把这个名字登记到 `model-compose.yml` 里的两处 `style` 选项
+5. 把这个名字登记到 `ui/src/shared/constants.ts` 里按样式区分的常量 `STYLE_BAND_COUNTS`、`STYLE_COLOR_ROLES`、`STYLE_USES_COVER` → 构建和开发服务器从 `STYLE_BAND_COUNTS` 读取样式列表
 
 ## 颜色
 
 配色（`primary`、`secondary`、`accent`、`text`）只是输入，`model-compose.yml` 不会计算它。
 
-- 每个 `tracks[]` 条目带着自己的 `colors` → 渲染原样转发拿到的值，没有时回落到 `ui/templates/track-colors.js` 里的中性默认值
+- 每个 `tracks[]` 条目带着自己的 `colors` → 渲染原样转发拿到的值，没有时回落到 `ui/src/shared/constants.ts` 里的中性默认值 `DEFAULT_TRACK_COLORS`
 - 从封面推导配色完全发生在浏览器里 → 编辑器对封面颜色做量化，给出一套可以接受也可以修改的配色
 - 提交时手里的值原样发出 ∴ 渲染不自己算颜色，不会和预览不一致
 - 在命令行里要自己跑一遍提取，再把结果作为 `colors` 传进去
@@ -142,7 +146,8 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 ### 前置条件
 
-- model-compose 0.4.119 或更高版本
+- model-compose 0.4.127 或更高版本
+- `PATH` 中有 Node.js 22.18 或更高版本和 `npm`，用来构建和提供编辑器
 - `PATH` 中有 `ffmpeg` 和 `ffprobe`
 - Playwright Chromium → `playwright install chromium`
 - 需要登录的链接要用到 Google Chrome
@@ -165,11 +170,13 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
    model-compose up
    ```
 
-2. 打开编辑器 → http://localhost:8081
+2. 打开编辑器 → http://localhost:8080
 
    - 添加曲目 → 粘贴链接，或选择音频或视频文件
    - 来源里有的标题、艺术家、封面和配色会自己填好
-   - 改你想改的 → 在顶栏选好样式和输出设置 → 按 `Render`
+   - 改你想改的 → 在顶栏选好样式和输出设置 → 按 `영상 만들기`（生成视频）
+   - 修改编辑器或模板时 → 改为打开 http://localhost:5173，Vite 以热重载提供 `ui/`，并把 `/api` 和 `/.output` 转发到 `8080` 端口
+   - 不启动服务也要构建 → 在 `ui/` 里运行 `npm ci` 和 `npm run build`
 
 3. 或者通过 HTTP 触发渲染
 
@@ -192,7 +199,7 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
    | `title`、`artist` | `tracks[]` | 可选，默认值 `Untitled`、`Unknown Artist`。 |
    | `cover_image` | `tracks[]` | 可选，是文件系统路径而不是 URL，省略时在没有封面图的情况下渲染。 |
    | `colors` | `tracks[]` | 可选，该曲目的配色。 |
-   | `style` | `input` | 可选，模板的文件名，默认值 `minimal`。 |
+   | `style` | `input` | 可选，`minimal`、`refined`、`monochrome`、`stacked`、`orbit` 之一，默认值 `minimal`。 |
    | `fps` | `input` | 可选，`24`、`30`、`60` 之一，默认值 `30`。 |
    | `width`、`height` | `input` | 可选，默认值 `1280`、`720`。 |
    | `band_count` | `input` | 可选，频谱的频段数，默认值 `18`。 |
@@ -204,4 +211,4 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 
 - 请遵守各网站的使用条款，只使用你拥有权利的音频、视频和封面
 - 上传的文件、封面和视频存到 `ui/.output/`，好让编辑器通过 HTTP 提供它们，下载的音频和中间音频存到 `.output/`
-- `ui/.output/` 和 `.output/` 都在 `.gitignore` 里
+- `ui/.output/` 和 `.output/` 的内容都在 `.gitignore` 里，`ui/.output/.gitkeep` 让新克隆的仓库里也有这个要提供的文件夹

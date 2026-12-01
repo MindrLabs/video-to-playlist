@@ -1,6 +1,5 @@
-.output/
-ui/test.html
-ui/checks.js
+**/.output/*
+!ui/.output/.gitkeep
 .env
 .claude/
 CLAUDE.md

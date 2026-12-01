@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Orbit</title>
+    <link rel="stylesheet" href="../../../design/orbit/tokens.css" />
+    <link rel="stylesheet" href="../base.css" />
+    <link rel="stylesheet" href="./orbit.css" />
+  </head>
+  <body>
+    <div id="screen">
+      <canvas id="ring" aria-hidden="true"></canvas>
+      <div id="cover"><img id="cover-image" alt="" /></div>
+      <div id="meta">
+        <span id="position" class="micro"></span>
+        <span id="now-playing" class="label"><span class="dot"></span>Now playing</span>
+      </div>
+      <div id="text">
+        <p id="artist" class="body-l"></p>
+        <h1 id="title" class="display-xl"></h1>
+      </div>
+      <div id="progress">
+        <div id="track"><div id="elapsed"></div></div>
+        <div id="times" class="micro">
+          <span id="time-current"></span>
+          <span id="time-total"></span>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./orbit.ts"></script>
+  </body>
+</html>
