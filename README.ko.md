@@ -7,11 +7,16 @@
 ## 빠른 시작
 
 ```bash
-pip install model-compose pedalboard pyloudnorm
-playwright install chromium
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install model-compose pedalboard pyloudnorm
 cd video-to-playlist
+python -m pip install -r scripts/requirements.txt
+python -m playwright install chromium
 model-compose up
 ```
+
+model-compose가 띄우는 `python`에 같은 패키지가 있도록 명령을 모두 한 가상 환경에서 실행하고 Windows에서는 `.venv\Scripts\activate`로 활성화합니다.
 
 `model-compose up`은 Node.js 22.18 이상인지 확인하고 마지막 설치 뒤로 `ui/package-lock.json`이 바뀌었으면 `ui/`에 에디터 패키지를 설치하고 시작하기 전에 `ui/dist/`를 빌드합니다. 빌드가 실패하면 오류를 출력하고 마지막으로 성공한 `ui/dist/`를 그대로 둡니다. 에디터는 http://localhost:8080, HTTP API는 http://localhost:8080/api에서 열리고 핫 리로드되는 에디터는 http://localhost:5173에서 돌아갑니다. Node.js, `ffmpeg`, Chrome, `deno`처럼 따로 설치할 것은 `필수 요구사항`을 확인합니다.
 
@@ -65,10 +70,10 @@ check-cover ─► process-cover | skip-cover ───────────�
 normalize-audio ─► encode-audio ─► fanout-audio             │
                                    ├─► extract-spectrum ────┤
                                    │                        ▼
-                                   │                  render-frames
+                                   │                 compose-frames
                                    │                        │
                                    │                        ▼
-                                   └───────────────────► encode
+                                   └─────────────────────► encode
 ```
 
 | 잡 | 하는 일 |
@@ -78,8 +83,8 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 | `fanout-audio` | 같은 오디오를 스펙트럼용과 먹싱용으로 분기 |
 | `extract-spectrum` | 프레임별 스펙트럼 추출, 밴드 `band_count`개, 주파수는 로그 스케일 |
 | `check-cover` | `cover_image`가 있으면 `process-cover`로 커버 저장, 없으면 `skip-cover` |
-| `render-frames` | 헤드리스 브라우저에서 HTML 템플릿으로 모든 프레임을 JPEG로 렌더 |
-| `encode` | 프레임과 오디오를 H.264 MP4로 먹싱 |
+| `compose-frames` | `scripts/compose_track.py`가 배경을 한 번 찍고 진행 막대는 상태(픽셀 너비와 시계 텍스트)마다 한 번씩 찍어 재사용하고 보정용으로 프레임 몇 장을 찍고 스펙트럼 캔버스는 바뀐 타일만 배치로 읽어 와 전부 Python에서 합성해 영상만 있는 H.264 MP4로 인코딩 |
+| `encode` | 그 클립의 영상을 다시 인코딩하지 않고(`codec: copy`) 오디오와 함께 MP4로 먹싱 |
 
 ## 에디터
 
@@ -149,16 +154,20 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 - model-compose 0.4.127 이상
 - 에디터 빌드와 제공용으로 `PATH`에 Node.js 22.18 이상과 `npm`
 - `PATH`에 `ffmpeg`와 `ffprobe`
-- Playwright Chromium → `playwright install chromium`
+- Playwright Chromium → `python -m playwright install chromium`
 - 로그인이 필요한 링크용 Google Chrome
 - YouTube 링크용으로 `PATH`에 `deno` 같은 JS 런타임
-- `pedalboard`와 `pyloudnorm` → `pip install pedalboard pyloudnorm`, `lufs` 모드에만 필요하고 대안은 `라우드니스` 참고
+- `pedalboard`와 `pyloudnorm` → `python -m pip install pedalboard pyloudnorm`, `lufs` 모드에만 필요하고 대안은 `라우드니스` 참고
+- `playwright`, `numpy`, `pillow` → `python -m pip install -r scripts/requirements.txt`, `scripts/compose_track.py`가 사용하고 `scripts/requirements-dev.txt`의 `pytest`와 `psutil`은 `scripts/` 테스트와 검증 하네스에만 필요
 
 ### 환경 구성
 
 | 변수 | 기본값 | 설명 |
 | :---: | :---: | --- |
-| `RENDER_CONCURRENCY` | `2` | 동시에 렌더할 트랙 수, 라우드니스 정규화가 디코딩된 트랙 전체를 메모리에 들고 있으므로 동시성을 늘리면 CPU보다 RAM이 먼저 부족 |
+| `RENDER_CONCURRENCY` | `2` | 동시에 렌더할 트랙 수, 트랙 하나의 프레임 합성이 해상도와 스타일에 따라 RAM을 약 1.2 GB에서 5.6 GB 쓰고(1080p `stacked`와 `orbit`은 5.1 GB에서 5.6 GB) 동시성을 늘리면 CPU보다 RAM이 먼저 부족하고 720p `stacked`와 `orbit` 트랙 둘을 동시에 돌렸을 때 최대 약 6.5 GB를 썼으며 1080p 트랙 둘은 측정하지 않음 |
+| `COMPOSE_CANVAS_WORKERS` | `2` | 트랙 하나의 스펙트럼 캔버스를 그리는 브라우저 페이지 수, 페이지가 늘 때마다 메모리가 늘어남 |
+| `COMPOSE_PATCH_WORKERS` | `4` | 트랙 하나의 진행 막대와 시계 텍스트를 캡처하는 브라우저 페이지 수, 페이지가 늘 때마다 메모리가 늘어남 |
+| `COMPOSE_TIMEOUT` | `2h` | 트랙 하나가 프레임 합성에 쓸 수 있는 시간, 넘으면 model-compose가 중단 |
 | `BROWSER_CHANNEL` | `chrome` | 로그인할 때 띄울 브라우저(`chrome`, `msedge` 등) |
 | `BROWSER_PROFILE` | ✗ | 로그인 상태를 남겨 둘 브라우저 프로필의 절대 경로, 비우면 서비스가 꺼질 때 로그인도 함께 소멸 |
 

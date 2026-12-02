@@ -170,30 +170,50 @@ workflows:
         input: null
         output: null
 
-      - id: render-frames
-        component: renderer
+      - id: compose-frames
+        component: frame-composer
         input:
-          title: ${input.title | Untitled}
-          artist: ${input.artist | Unknown Artist}
-          track_index: ${input.track_index}
-          cover: ${jobs.process-cover.output.file_url}
-          colors: ${input.colors}
-          spectrum: ${jobs.extract-spectrum.output}
+          props:
+            title: ${input.title | Untitled}
+            artist: ${input.artist | Unknown Artist}
+            track_index: ${input.track_index}
+            cover: ${jobs.process-cover.output.file_url}
+            colors: ${input.colors}
+            spectrum: ${jobs.extract-spectrum.output}
+            width: ${input.width as integer | 1280}
+            height: ${input.height as integer | 720}
           fps: ${input.fps as select/24,30,60 | 30}
           style: ${input.style as select/minimal,refined,monochrome,stacked,orbit | minimal}
           width: ${input.width as integer | 1280}
           height: ${input.height as integer | 720}
-        output: ${output}
+        hook:
+          after:
+            script: |
+              def hook(input, output, **kwargs):
+                  lines = output["stdout"].splitlines()
+                  if output["exit_code"] != 0 or not lines:
+                      details = "\n".join(output["stderr"].splitlines()[-10:])
+                      raise RuntimeError(f"compose_track.py exited with code {output['exit_code']}: {details}")
+                  return lines[-1]
         depends_on: [ extract-spectrum, [ process-cover, skip-cover ] ]
 
       - id: encode
         component: encoder
         input:
-          frames: ${jobs.render-frames.output}
-          frame_rate: ${input.fps as select/24,30,60 | 30}
+          video: ${jobs.compose-frames.output}
           audio: ${jobs.fanout-audio.output.for-encode}
         output: ${output as video}
-        depends_on: [ fanout-audio, render-frames ]
+        hook:
+          after:
+            script: |
+              import contextlib
+              import os
+
+              def hook(input, output, **kwargs):
+                  with contextlib.suppress(OSError):
+                      os.remove(input["video"])
+                  return output
+        depends_on: [ compose-frames ]
 
     output:
       video: ${jobs.encode.output}
@@ -675,39 +695,43 @@ components:
       frequency_scale: log
       normalize_mode: peak-percentile
 
-  - id: renderer
-    type: html-frame-renderer
-    driver: playwright
-    headless: true
+  - id: frame-composer
+    type: shell
     action:
-      html: ./ui/dist/templates/${input.style | minimal}.html
-      format: jpeg
-      quality: 95
-      frame_rate: ${input.fps}
-      duration: ${input.spectrum.duration}
-      width: ${input.width as integer | 1280}
-      height: ${input.height as integer | 720}
-      props:
-        title: ${input.title}
-        artist: ${input.artist}
-        track_index: ${input.track_index}
-        cover: ${input.cover}
-        colors: ${input.colors}
-        spectrum: ${input.spectrum}
-        width: ${input.width}
-        height: ${input.height}
-      streaming: true
-      output: ${result[].image}
+      command:
+        - python
+        - -B
+        - scripts/compose_track.py
+        - --html
+        - ./ui/dist/templates/${input.style | minimal}.html
+        - --fps
+        - ${input.fps as text}
+        - --duration
+        - ${input.props.spectrum.duration as text}
+        - --width
+        - ${input.width as text}
+        - --height
+        - ${input.height as text}
+        - --output
+        - .output/compose/${context.run_id}.mp4
+        - --stale-after
+        - "86400"
+        - --canvas-workers
+        - ${env.COMPOSE_CANVAS_WORKERS | "2"}
+        - --patch-workers
+        - ${env.COMPOSE_PATCH_WORKERS | "4"}
+      env:
+        PYTHONUTF8: "1"
+      stdin: ${input.props as text}
+      timeout: ${env.COMPOSE_TIMEOUT | 2h}
 
   - id: encoder
     type: video-encoder
     driver: ffmpeg
     action:
-      frames: ${input.frames}
-      frame_rate: ${input.frame_rate}
+      video: ${input.video as video;path}
       audio: ${input.audio}
       encoding:
         format: mp4
         video:
-          codec: libx264
-          quality: 17
+          codec: copy

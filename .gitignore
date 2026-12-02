@@ -2,4 +2,5 @@
 !ui/.output/.gitkeep
 .env
 .claude/
+__pycache__/
 CLAUDE.md

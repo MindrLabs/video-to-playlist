@@ -7,11 +7,16 @@ A model-compose workflow and browser editor that render a list of tracks into on
 ## Quick Start
 
 ```bash
-pip install model-compose pedalboard pyloudnorm
-playwright install chromium
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install model-compose pedalboard pyloudnorm
 cd video-to-playlist
+python -m pip install -r scripts/requirements.txt
+python -m playwright install chromium
 model-compose up
 ```
+
+Run the commands in one virtual environment so the `python` that model-compose starts has the same packages, and on Windows activate it with `.venv\Scripts\activate`.
 
 `model-compose up` checks for Node.js 22.18 or later, installs the editor's packages in `ui/` when `ui/package-lock.json` changed since the last install, and builds `ui/dist/` before it starts. A failed build prints an error and leaves the last good `ui/dist/` in place. The editor opens at http://localhost:8080 and the HTTP API at http://localhost:8080/api, and a hot-reloading copy of the editor runs at http://localhost:5173. See `Prerequisites` for what to install separately, such as Node.js, `ffmpeg`, Chrome and `deno`.
 
@@ -65,10 +70,10 @@ check-cover ─► process-cover | skip-cover ───────────�
 normalize-audio ─► encode-audio ─► fanout-audio             │
                                    ├─► extract-spectrum ────┤
                                    │                        ▼
-                                   │                  render-frames
+                                   │                 compose-frames
                                    │                        │
                                    │                        ▼
-                                   └───────────────────► encode
+                                   └─────────────────────► encode
 ```
 
 | Job | What it does |
@@ -78,8 +83,8 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 | `fanout-audio` | Split the same audio into one copy for the spectrum and one for muxing. |
 | `extract-spectrum` | Extract a per-frame spectrum with `band_count` bands on a log frequency scale. |
 | `check-cover` | When `cover_image` is set, store the cover through `process-cover`, otherwise `skip-cover`. |
-| `render-frames` | Render every frame as JPEG from an HTML template in a headless browser. |
-| `encode` | Mux the frames and the audio into an H.264 MP4. |
+| `compose-frames` | Run `scripts/compose_track.py`, which captures the background once, captures the progress bar once per distinct state (pixel width and clock text) and reuses it, captures a few frames for calibration, reads the spectrum canvas back in batches (changed tiles only), composites everything in Python and encodes a video-only H.264 MP4. |
+| `encode` | Mux that clip with the audio into an MP4 without re-encoding the video (`codec: copy`). |
 
 ## Editor
 
@@ -149,16 +154,20 @@ Links and files come mastered at whatever loudness their source chose, so a play
 - model-compose 0.4.127 or later
 - Node.js 22.18 or later with `npm` in your `PATH`, for building and serving the editor
 - `ffmpeg` and `ffprobe` in your `PATH`
-- Playwright Chromium → `playwright install chromium`
+- Playwright Chromium → `python -m playwright install chromium`
 - Google Chrome, for links that need you to sign in
 - A JS runtime such as `deno` in your `PATH` for YouTube links
-- `pedalboard` and `pyloudnorm` → `pip install pedalboard pyloudnorm`, needed only for `lufs` mode, see `Loudness` for the alternative
+- `pedalboard` and `pyloudnorm` → `python -m pip install pedalboard pyloudnorm`, needed only for `lufs` mode, see `Loudness` for the alternative
+- `playwright`, `numpy` and `pillow` → `python -m pip install -r scripts/requirements.txt`, needed by `scripts/compose_track.py`, and `pytest` and `psutil` in `scripts/requirements-dev.txt` are only for the tests and the validation harness in `scripts/`
 
 ### Environment Configuration
 
 | Variable | Default | Description |
 | :---: | :---: | --- |
-| `RENDER_CONCURRENCY` | `2` | How many tracks render at once, and since loudness normalization holds a whole decoded track in memory, extra concurrency runs out of RAM before CPU. |
+| `RENDER_CONCURRENCY` | `2` | How many tracks render at once, and since the frame compose of one track takes about 1.2 GB to 5.6 GB of RAM depending on resolution and style (1080p `stacked` and `orbit` take 5.1 GB to 5.6 GB), extra concurrency runs out of RAM before CPU, and two 720p tracks (`stacked` and `orbit`) at once peaked at about 6.5 GB while two 1080p tracks at once are unmeasured. |
+| `COMPOSE_CANVAS_WORKERS` | `2` | Browser pages that render the spectrum canvas for one track, and each extra page adds memory. |
+| `COMPOSE_PATCH_WORKERS` | `4` | Browser pages that capture the progress bar and clock text for one track, and each extra page adds memory. |
+| `COMPOSE_TIMEOUT` | `2h` | How long one track may spend in the frame compose before model-compose stops it. |
 | `BROWSER_CHANNEL` | `chrome` | Browser opened for sign-in (`chrome`, `msedge` and so on). |
 | `BROWSER_PROFILE` | ✗ | Absolute path of a browser profile that keeps you signed in, and when empty the sign-in is lost when the service stops. |
 

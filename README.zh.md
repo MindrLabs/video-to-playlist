@@ -7,11 +7,16 @@
 ## 快速开始
 
 ```bash
-pip install model-compose pedalboard pyloudnorm
-playwright install chromium
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install model-compose pedalboard pyloudnorm
 cd video-to-playlist
+python -m pip install -r scripts/requirements.txt
+python -m playwright install chromium
 model-compose up
 ```
+
+请在同一个虚拟环境中执行这些命令，这样 model-compose 启动的 `python` 才有相同的依赖包，Windows 上用 `.venv\Scripts\activate` 激活。
 
 `model-compose up` 会检查 Node.js 是否为 22.18 或更高版本，在 `ui/package-lock.json` 自上次安装后有变化时在 `ui/` 里安装编辑器的依赖包，并在启动前构建 `ui/dist/`。构建失败时会打印错误，并保留上一次成功的 `ui/dist/`。编辑器在 http://localhost:8080 打开，HTTP API 在 http://localhost:8080/api 打开，支持热重载的编辑器运行在 http://localhost:5173。Node.js、`ffmpeg`、Chrome、`deno` 等需要另外安装的内容见 `前置条件`。
 
@@ -65,10 +70,10 @@ check-cover ─► process-cover | skip-cover ───────────�
 normalize-audio ─► encode-audio ─► fanout-audio             │
                                    ├─► extract-spectrum ────┤
                                    │                        ▼
-                                   │                  render-frames
+                                   │                 compose-frames
                                    │                        │
                                    │                        ▼
-                                   └───────────────────► encode
+                                   └─────────────────────► encode
 ```
 
 | 作业 | 作用 |
@@ -78,8 +83,8 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 | `fanout-audio` | 把同一段音频分成频谱用和封装用两路。 |
 | `extract-spectrum` | 提取逐帧频谱，`band_count` 个频段，对数频率。 |
 | `check-cover` | 有 `cover_image` 时用 `process-cover` 保存封面，否则走 `skip-cover`。 |
-| `render-frames` | 在无头浏览器里用 HTML 模板把每一帧渲染成 JPEG。 |
-| `encode` | 把画面和音频封装成 H.264 MP4。 |
+| `compose-frames` | 运行 `scripts/compose_track.py`，背景只截一次，进度条每种状态（像素宽度和时钟文字）截一次并复用，另截几帧用于校准，频谱画布按批回读（只读变化的图块），全部在 Python 里合成，再编码成只有画面的 H.264 MP4。 |
+| `encode` | 不重新编码画面（`codec: copy`），把这段视频和音频封装成 MP4。 |
 
 ## 编辑器
 
@@ -149,16 +154,20 @@ normalize-audio ─► encode-audio ─► fanout-audio             │
 - model-compose 0.4.127 或更高版本
 - `PATH` 中有 Node.js 22.18 或更高版本和 `npm`，用来构建和提供编辑器
 - `PATH` 中有 `ffmpeg` 和 `ffprobe`
-- Playwright Chromium → `playwright install chromium`
+- Playwright Chromium → `python -m playwright install chromium`
 - 需要登录的链接要用到 Google Chrome
 - YouTube 链接需要 `PATH` 中有 `deno` 之类的 JS 运行时
-- `pedalboard` 和 `pyloudnorm` → `pip install pedalboard pyloudnorm`，仅 `lufs` 模式需要，替代方案见 `响度`
+- `pedalboard` 和 `pyloudnorm` → `python -m pip install pedalboard pyloudnorm`，仅 `lufs` 模式需要，替代方案见 `响度`
+- `playwright`、`numpy` 和 `pillow` → `python -m pip install -r scripts/requirements.txt`，`scripts/compose_track.py` 需要，`scripts/requirements-dev.txt` 里的 `pytest` 和 `psutil` 只用于 `scripts/` 里的测试和验证脚本
 
 ### 环境配置
 
 | 变量 | 默认值 | 说明 |
 | :---: | :---: | --- |
-| `RENDER_CONCURRENCY` | `2` | 同时渲染的曲目数，响度归一化会把整首解码后的曲目放在内存里，所以提高并发先耗尽的是内存而不是 CPU。 |
+| `RENDER_CONCURRENCY` | `2` | 同时渲染的曲目数，单首曲目的帧合成会按分辨率和样式占用约 1.2 GB 到 5.6 GB 内存（1080p 的 `stacked` 和 `orbit` 占 5.1 GB 到 5.6 GB），所以提高并发先耗尽的是内存而不是 CPU，同时合成两首 720p 曲目（`stacked` 和 `orbit`）时峰值约 6.5 GB，两首 1080p 曲目同时合成没有实测。 |
+| `COMPOSE_CANVAS_WORKERS` | `2` | 为单首曲目绘制频谱画布的浏览器页面数，每多一个页面就多占内存。 |
+| `COMPOSE_PATCH_WORKERS` | `4` | 为单首曲目截取进度条和时钟文字的浏览器页面数，每多一个页面就多占内存。 |
+| `COMPOSE_TIMEOUT` | `2h` | 单首曲目在帧合成上最多花多久，超时后 model-compose 会终止它。 |
 | `BROWSER_CHANNEL` | `chrome` | 登录时打开的浏览器（`chrome`、`msedge` 等）。 |
 | `BROWSER_PROFILE` | ✗ | 保存登录状态的浏览器配置目录的绝对路径，留空时服务停止后登录状态也会丢失。 |
 
